@@ -1,7 +1,7 @@
 class Clim < Formula
   desc "Manage isolated personal command-line tools"
-  homepage "https://github.com/yang-wang11/clim"
-  head "https://github.com/yang-wang11/clim.git", branch: "main"
+  homepage "https://github.com/yang-wang11/homebrew-clim"
+  head "https://github.com/yang-wang11/homebrew-clim.git", branch: "main"
 
   depends_on :macos
   depends_on "rust" => :build

@@ -1,8 +1,8 @@
 # Usage and configuration reference
 
-[Back to README](../README.en.md) · [中文](usage.md) | [English](usage.en.md)
+[Back to README](../README.md) · [中文](usage.md) | [English](usage.en.md)
 
-Full command, configuration, and safety details are kept here. See the [README](../README.en.md) for a quick start and [AGENTS.md](../AGENTS.md) for development rules.
+Full command, configuration, and safety details are kept here. See the [README](../README.md) for a quick start and [AGENTS.md](../AGENTS.md) for development rules.
 
 ## Basic operations
 
@@ -10,7 +10,7 @@ Full command, configuration, and safety details are kept here. See the [README](
 
 Requires Rust 1.94 or newer. V1 targets macOS arm64/x86_64.
 
-See [Homebrew installation](homebrew.en.md) to install clim itself, not a brew tool backend. The current HEAD Formula requires the source to be published remotely first.
+See [Homebrew installation](homebrew.en.md) to install clim itself, not a brew tool backend. The public `yang-wang11/homebrew-clim` repository contains both source and Formula; its tap name is `yang-wang11/clim`. The current HEAD Formula builds `main`. Migrate any earlier `tap-new --no-git` directory using the installation guide first.
 
 ```sh
 cargo build --release --locked

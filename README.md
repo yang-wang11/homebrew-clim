@@ -1,24 +1,25 @@
 # clim
 
-[中文](README.md) | [English](README.en.md)
+[English](README.md) | [中文](README.zh.md)
 
-个人 CLI 管理工具：通过 **bash、pnpm、uv、binary** 安装工具，命令统一放在 `~/cli/bin`。Homebrew 只安装 clim 本身。
+A personal CLI manager: install tools through **bash, pnpm, uv, or binary**, with commands in `~/cli/bin`. Homebrew installs clim itself only.
 
-## 1. 用 Homebrew 安装
+## 1. Install with Homebrew
 
-支持 macOS arm64/x86_64，Homebrew 会准备构建所需的 Rust。
-**当前只有 HEAD Formula，公共 tap 尚未发布。** 先按[安装指南](docs/homebrew.md)配置本地 tap，并确保远端源码已发布，再执行：
+Supports macOS arm64/x86_64; Homebrew supplies Rust for the build.
+**The public repository is `yang-wang11/homebrew-clim`, containing both source and `Formula/clim.rb`.** Its Homebrew tap name remains `yang-wang11/clim`. The Formula is currently HEAD-only; no stable release or bottles have been published. If you previously used `tap-new --no-git`, first follow the [local-tap migration](docs/homebrew.en.md#replace-an-earlier-local-tap). For a fresh installation:
 
 ```sh
+brew tap yang-wang11/clim
 brew install --HEAD yang-wang11/clim/clim
 brew list --versions yang-wang11/clim/clim
 command -v clim
 clim --version
 ```
 
-成功标准：Homebrew 列出 clim，`clim --version` 输出版本，`command -v clim` 指向 Homebrew 的命令入口。若命中旧的 `~/cli/bin/clim`，先检查 PATH 和该链接，不要直接覆盖。稳定版发布后，安装不再需要 `--HEAD`。
+Success means Homebrew lists clim, `clim --version` prints its version, and `command -v clim` resolves to the Homebrew entry. If it resolves to an old `~/cli/bin/clim`, inspect PATH and that link instead of overwriting it. Stable releases will not need `--HEAD`.
 
-## 2. 初始化
+## 2. Initialize
 
 ```sh
 clim setup --dry-run
@@ -27,22 +28,22 @@ clim status
 export PATH="$HOME/cli/bin:$HOME/.local/bin:$PATH"
 ```
 
-`setup` 创建缺失目录并设为 `0755`，保留已有权限；uv/pnpm 默认在 `~/.local/bin`，已注册工具入口在 `~/cli/bin`，校验并跳过同版本管理器及未变化的工具。不修改 shell 配置，也不安装 Python/Node。
-成功标准：命令退出码为 0，`status` 中 uv/pnpm 为 `ready`，`config_file` 指向 `~/cli/tools.yaml`。Python/Node 缺失不阻止目录创建或独立管理器安装，但已注册的对应工具会失败，并使裸 `setup` 返回非零；[指定运行时](docs/usage.md#环境准备)。只初始化可用 `clim setup binary`。PATH 设置仅对当前终端生效。
+`setup` creates missing directories with mode `0755`, preserving existing permissions; uv/pnpm default to `~/.local/bin`, and registered tool entries use `~/cli/bin`. Verified same-version managers and unchanged tools are skipped. It does not edit shell profiles or install Python/Node.
+Success means exit code 0, uv/pnpm marked `ready` in `status`, and `config_file` pointing to `~/cli/tools.yaml`. Missing Python/Node does not block directory creation or standalone manager installation, but registered tools needing them fail and make bare `setup` return nonzero; see [runtime selection](docs/usage.en.md#environment-preparation). Use `clim setup binary` for initialization only. The PATH setting applies only to the current terminal.
 
-## 3. 安装工具
+## 3. Install tools
 
-流程：**注册 → 预览 → 安装 → 检查版本**。`register` 不安装，同一 ID 只注册一次；`setup` 安装全部注册项，`install <id>` 可单独安装。uv/pnpm 的包名和命令名默认取 ID；需要别名时才提供 `--package` / `--command`。
+Workflow: **register → preview → install → check version**. `register` does not install; register each ID only once. `setup` installs all registrations; `install <id>` installs one. uv/pnpm package and command names default to ID; use `--package` / `--command` only for overrides.
 
-### bash：Herdr
+### bash: Herdr
 
-先审核安装脚本及其后续下载：
+Review the installer and its subsequent downloads first:
 
 ```sh
 clim inspect-script https://herdr.dev/install.sh --json
 ```
 
-审核后再授权。注册时自动下载、计算并固定 SHA-256，无需手动填写；摘要不证明发布者身份。**私有 HOME 不是沙箱，脚本仍有你的用户权限**。
+Authorize only after review. Registration downloads, calculates and pins SHA-256 automatically; no manual digest is needed. A digest does not prove publisher identity. **Private HOME is not a sandbox; scripts retain your user permissions.**
 
 ```sh
 clim register herdr --backend bash \
@@ -52,9 +53,9 @@ clim setup
 "$HOME/cli/bin/herdr" --version
 ```
 
-### pnpm：Prettier
+### pnpm: Prettier
 
-需要可用的 Node.js：
+Requires a working Node.js:
 
 ```sh
 clim register prettier --backend pnpm
@@ -63,9 +64,9 @@ clim install prettier
 "$HOME/cli/bin/prettier" --version
 ```
 
-### uv：Ruff
+### uv: Ruff
 
-需要可用的 Python：
+Requires a working Python:
 
 ```sh
 clim register ruff --backend uv
@@ -74,13 +75,17 @@ clim install ruff
 "$HOME/cli/bin/ruff" --version
 ```
 
-## 更新与更多说明
+## Updates and further reading
 
-日常查看用 `clim list`，单项详情用 `clim list ruff`，完整性诊断用 `clim status --verify`。已移除 `init`、`check`、`info`、`doctor`：初始化用 `setup`（不下载管理器用 `setup binary`），安装预览用 `install --dry-run`。
+Local code changes do not automatically update a Homebrew installation. During development, build and run `./target/release/clim` directly. After pushing to `main`, an existing HEAD installation can update with `brew upgrade --fetch-HEAD yang-wang11/clim/clim`.
 
-`clim update --all` 处理全部注册项，安装缺失项、遵守固定版本；摘要和配置未变且安装校验通过时报告 `up-to-date`，Bash 也不重跑。主动重装用 `clim install <id>`。
+Stable release flow: **change code and pass checks → bump the version, commit and push to `homebrew-clim` → publish a version tag and GitHub Release → update and push this repository's Formula (version, tag archive URL and actual SHA-256) → users run `brew update` and `brew upgrade yang-wang11/clim/clim`**. Source and tap share one repository; no second repository or Formula copy is needed. Pushing code or creating a Release alone does not update a stable Homebrew installation; there is currently no automated release workflow. See the [release guide](docs/releasing.en.md).
 
-- [Homebrew 安装与升级](docs/homebrew.md)：本地 tap、入口检查、更新和卸载 clim。
-- [版本发布](docs/releasing.md)：发布版本和 tap，让用户通过 `brew upgrade` 更新 clim。
-- [使用与配置](docs/usage.md)：binary、Hermes、YAML、运行时、命令列表和故障处理。
-- [验证记录](docs/verification.md) · `clim --help`
+Use `clim list` for an overview, `clim list ruff` for details, and `clim status --verify` for integrity diagnostics. `init`, `check`, `info`, and `doctor` were removed: initialize with `setup` (`setup binary` without manager downloads), and preview installation with `install --dry-run`.
+
+`clim update --all` processes every registration, installs missing tools, and respects fixed versions. Matching digests and configuration with verified installations report `up-to-date`, including Bash without rerunning scripts. Explicitly reinstall with `clim install <id>`.
+
+- [Homebrew installation and upgrades](docs/homebrew.en.md): local taps, entry checks, updating and uninstalling clim.
+- [Release publishing](docs/releasing.en.md): publish versions and a tap so users can update clim with `brew upgrade`.
+- [Usage and configuration](docs/usage.en.md): binary, Hermes, YAML, runtimes, commands and troubleshooting.
+- [Verification evidence](docs/verification.md) · `clim --help`

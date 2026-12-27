@@ -1,8 +1,8 @@
 # 使用与配置参考
 
-[返回 README](../README.md) · [中文](usage.md) | [English](usage.en.md)
+[返回 README](../README.zh.md) · [中文](usage.md) | [English](usage.en.md)
 
-本文保留完整的命令、配置和安全边界；快速上手见 [README](../README.md)，开发约定见 [AGENTS.md](../AGENTS.md)。
+本文保留完整的命令、配置和安全边界；快速上手见 [README](../README.zh.md)，开发约定见 [AGENTS.md](../AGENTS.md)。
 
 ## 基础操作
 
@@ -10,7 +10,7 @@
 
 要求 Rust 1.94 或更新版本；V1 面向 macOS arm64/x86_64。
 
-通过 Homebrew 安装 clim 本身，见 [Homebrew 安装说明](homebrew.md)。它不增加 brew 工具后端；当前 HEAD Formula 要求源码先发布到远端。
+通过 Homebrew 安装 clim 本身，见 [Homebrew 安装说明](homebrew.md)。它不增加 brew 工具后端；公共 `yang-wang11/homebrew-clim` 仓库同时存放源码和 Formula，tap 名为 `yang-wang11/clim`，当前使用 HEAD 从 `main` 构建。旧的 `tap-new --no-git` 目录须先按安装说明迁移。
 
 ```sh
 cargo build --release --locked

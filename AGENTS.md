@@ -75,7 +75,12 @@ unavailable checks; fixtures do not prove live ecosystem compatibility.
 
 ## Documentation maintenance
 
-- Every change must update both README languages or the project changelog.
+- Canonical repository: `https://github.com/yang-wang11/homebrew-clim`.
+  Source and the tap's `Formula/clim.rb` share this repository; Homebrew's tap
+  name is `yang-wang11/clim`. Keep source URLs distinct from that tap name.
+- English is the default in `README.md`; Chinese is in `README.zh.md`.
+  `README.en.md` only retains a compatibility link. Update both README languages
+  or the project changelog for every change.
 - Check this file for accuracy on every change; edit it only when essential
   project facts, rules, or workflows change. Keep it concise, not a change log.
 - Keep both READMEs concise and aligned; full usage and configuration belong in
