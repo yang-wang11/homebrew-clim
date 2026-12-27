@@ -4,7 +4,7 @@
 
 `Formula/clim.rb` 只安装 **clim 本身**，不增加 brew 工具后端。要求 macOS；Homebrew 提供构建所需的 Rust，Cargo 使用锁文件构建。
 
-**公共仓库为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`；tap 名为 `yang-wang11/clim`。** 当前只有 HEAD Formula，从此仓库的 `main` 构建。尚无正式版本或预编译包，不虚构稳定版安装链接。
+**公共仓库为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`；tap 名为 `yang-wang11/clim`。** 稳定版 0.2.0 从不可移动的 `v0.2.0` 源码归档构建，使用真实 SHA-256；可选 HEAD 安装从 `main` 构建。两者均不提供预编译包。
 
 ## 安装
 
@@ -12,7 +12,7 @@
 
 ```sh
 brew tap yang-wang11/clim
-brew install --HEAD yang-wang11/clim/clim
+brew install yang-wang11/clim/clim
 ```
 
 安装后不必再创建 `~/cli/bin/clim` 链接。已有入口不会自动删除；用 `command -v clim` 检查实际命中的版本。裸 `clim setup` 准备默认 `~/.local/bin` 中的 uv/pnpm，再安装或更新全部已注册工具；工具入口位于 `~/cli/bin`。
@@ -49,15 +49,15 @@ fi
 
 ## 更新 clim
 
-正常 Git tap 通过 `brew update` 获取远端 Formula；`--fetch-HEAD` 另外检查源码 `main` 的新提交。无需手动复制配方：
+正常 Git tap 通过 `brew update` 获取远端 Formula。稳定版升级无需手动复制配方：
 
 ```sh
 brew update
-brew upgrade --fetch-HEAD yang-wang11/clim/clim
+brew upgrade yang-wang11/clim/clim
 clim --version
 ```
 
-稳定版发布且 Formula 添加真实版本、归档 URL 和 SHA-256 后，用户可执行 `brew install yang-wang11/clim/clim`，随后用 `brew update` 和 `brew upgrade yang-wang11/clim/clim` 更新。维护者步骤见[版本发布](releasing.md)。从 HEAD 切换到稳定版时，先卸载 clim 再安装；`~/cli` 保留。
+开发版使用 `brew install --HEAD yang-wang11/clim/clim` 和 `brew upgrade --fetch-HEAD yang-wang11/clim/clim`。已有 HEAD 安装切换到稳定版时，明确执行 `brew uninstall yang-wang11/clim/clim`，再执行 `brew install yang-wang11/clim/clim`；`~/cli` 保留。切换前先检查已安装版本。维护者步骤见[版本发布](releasing.md)。
 
 ## 卸载
 
@@ -69,4 +69,4 @@ Homebrew 卸载只移除 clim 程序，不删除 `~/cli`、工具数据或 `~/.l
 
 ## 验证边界
 
-公共仓库改名已通过 GitHub 只读查询确认，旧地址重定向到同一仓库。新的 Ruby 语法检查及安装的 Homebrew 只读加载验证了规范主页、HEAD 地址、`main` 分支、Rust 依赖和缺少稳定版元数据。此前临时 HOME 中的 CLI 检查因测试依赖 `minitest` / `mutex_m` 不齐，未完成 Formula 测试块或远端 HEAD 的完整安装。本次不安装 clim、不迁移实际 tap，也不发布稳定版本；本地配方修正需要提交推送后才会被远端用户获取。
+0.2.0 源码 tag 与 GitHub Release 已发布；稳定版 Formula 使用真实归档摘要，通过后续打包提交放到 `main`。源码测试和真实临时 Graphify 检查见[验证记录](verification.md)，但这不代表已完成干净环境中的 Homebrew 安装与测试；该检查仍未执行。未修改用户的实际 tap、clim 安装或 shell 设置。此前临时 HOME 的 Formula 测试因缺少 `minitest` / `mutex_m` 未完成，不作为通过证据。

@@ -4,7 +4,7 @@
 
 Release flow: **source version → Git tag / GitHub Release → tap Formula → user upgrade**. Publishing a tag alone does not make Homebrew discover a new version.
 
-The public repository is now **`yang-wang11/homebrew-clim`**, containing both source and `Formula/clim.rb`; its Homebrew tap name remains **`yang-wang11/clim`**. The Formula is currently HEAD-only. These are future stable-release instructions, **not a claim that a stable release exists**. `0.1.1` is an example; replace it with the actual release version. There is currently no automated release workflow.
+The public repository is **`yang-wang11/homebrew-clim`**, containing both source and `Formula/clim.rb`; its Homebrew tap name remains **`yang-wang11/clim`**. The first stable release is [0.2.0](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0). The examples below use that release; future releases need their own version, tag and actual digest. There is no automated release workflow or prebuilt bottle publication.
 
 ## 1. Publish the source version
 
@@ -20,14 +20,14 @@ The public repository is now **`yang-wang11/homebrew-clim`**, containing both so
    ```
 
 3. Review, commit and push the source to `yang-wang11/homebrew-clim`. Exclude personal configuration and sensitive data.
-4. Create and push a version tag for that commit, such as `v0.1.1`, then create its GitHub Release. Never move a published tag; use a new version for fixes.
+4. Create and push a version tag for that commit, such as `v0.2.0`, then create its GitHub Release. Never move a published tag; use a new version for fixes.
 
 ## 2. Pin the archive and digest
 
 Download the actual tag's source archive and calculate SHA-256. Stop on download failure; never use a placeholder digest:
 
 ```sh
-VERSION=0.1.1
+VERSION=0.2.0
 archive=$(mktemp "${TMPDIR:-/tmp}/clim-release.XXXXXX")
 if curl --fail --location --proto '=https' --proto-redir '=https' \
   "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v${VERSION}.tar.gz" \
@@ -41,9 +41,9 @@ fi
 Add stable-release metadata after `homepage` in `Formula/clim.rb`, replacing the version and digest:
 
 ```ruby
-url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.1.1.tar.gz"
-version "0.1.1"
-sha256 "REPLACE_WITH_THE_ACTUAL_ARCHIVE_SHA256"
+url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
+version "0.2.0"
+sha256 "1262b04ed6678f7020a61145f04ba1dea3c36c3b0fa8e7ee969cc4b100028eab"
 ```
 
 Keep the existing `head`, dependencies, `fetch`, `install` and test block. Stable installation needs no `--HEAD`; the current Formula builds from source rather than supplying prebuilt bottles.
@@ -65,7 +65,7 @@ The archive digest is calculated after the source tag exists. Publish the stable
    clim --version
    ```
 
-4. Once output matches the release version, synchronize both README languages: remove `--HEAD` from stable-install commands and the no-stable-release warning, while retaining explicit HEAD development instructions.
+4. Synchronize both README languages with the verified source release and Formula metadata: remove `--HEAD` from stable-install commands while retaining explicit HEAD development instructions. Record whether a complete clean-environment Homebrew install/test actually ran; publishing metadata is not that check.
 
 Each new source release must update its tag, archive URL, version and SHA-256, then push this repository's Formula. Use Formula `revision` only for packaging changes without a new source version. Pushing source or creating a Release alone does not modify the stable Formula.
 
@@ -84,4 +84,4 @@ HEAD users run `brew upgrade --fetch-HEAD yang-wang11/clim/clim` to check upstre
 
 `brew upgrade` updates **clim itself**. Bare `clim setup` prepares uv/pnpm, then installs or updates all registered tools; `clim update --all` handles registered tools without preparing managers. Both tool-processing commands may execute authorized Bash installers; unchanged, verified installations are skipped. Upgrading clim requires neither deleting `~/cli` nor registering tools again.
 
-References: [Homebrew Taps](https://docs.brew.sh/Taps) · [Formula Cookbook](https://docs.brew.sh/Formula-Cookbook) · [Manpage](https://docs.brew.sh/Manpage). GitHub queries confirmed the public repository rename; stable publishing and full Homebrew installation testing remain unperformed. Committing and pushing configuration/documentation is not tag/Release creation or real installation verification.
+References: [Homebrew Taps](https://docs.brew.sh/Taps) · [Formula Cookbook](https://docs.brew.sh/Formula-Cookbook) · [Manpage](https://docs.brew.sh/Manpage). The 0.2.0 source release was published and its actual archive was checked; full clean-environment Homebrew installation testing remains unperformed. See [verification evidence](verification.md). Committing packaging is not proof of a successful user installation.

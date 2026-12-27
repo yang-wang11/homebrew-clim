@@ -7,17 +7,17 @@
 ## 1. 用 Homebrew 安装
 
 支持 macOS arm64/x86_64，Homebrew 会准备构建所需的 Rust。
-**公共仓库已改名为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`。** Homebrew 的 tap 名仍是 `yang-wang11/clim`。当前 Formula 只有 HEAD 配置，尚未发布稳定版或 bottles [预编译包]。若之前执行过 `tap-new --no-git`，先按[本地 tap 迁移说明](docs/homebrew.md#替换之前创建的本地-tap)处理。首次安装：
+**公共仓库为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`。** Homebrew 的 tap 名仍是 `yang-wang11/clim`。稳定版 **0.2.0** 从已验证的源码归档构建，不提供 bottles [预编译包]。若之前执行过 `tap-new --no-git`，先按[本地 tap 迁移说明](docs/homebrew.md#替换之前创建的本地-tap)处理。首次安装：
 
 ```sh
 brew tap yang-wang11/clim
-brew install --HEAD yang-wang11/clim/clim
+brew install yang-wang11/clim/clim
 brew list --versions yang-wang11/clim/clim
 command -v clim
 clim --version
 ```
 
-成功标准：Homebrew 列出 clim，`clim --version` 输出版本，`command -v clim` 指向 Homebrew 的命令入口。若命中旧的 `~/cli/bin/clim`，先检查 PATH 和该链接，不要直接覆盖。稳定版发布后，安装不再需要 `--HEAD`。
+成功标准：Homebrew 列出 clim，`clim --version` 输出 `clim 0.2.0`，`command -v clim` 指向 Homebrew 的命令入口。若命中旧的 `~/cli/bin/clim`，先检查 PATH 和该链接，不要直接覆盖。开发版仍可用 `brew install --HEAD yang-wang11/clim/clim` 安装；已有 HEAD 安装需显式切换到稳定版。见[安装与验证边界](docs/homebrew.md)。
 
 ## 2. 初始化
 

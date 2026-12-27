@@ -7,17 +7,17 @@ A personal CLI manager: install tools through **bash, pnpm, uv, or binary**, wit
 ## 1. Install with Homebrew
 
 Supports macOS arm64/x86_64; Homebrew supplies Rust for the build.
-**The public repository is `yang-wang11/homebrew-clim`, containing both source and `Formula/clim.rb`.** Its Homebrew tap name remains `yang-wang11/clim`. The Formula is currently HEAD-only; no stable release or bottles have been published. If you previously used `tap-new --no-git`, first follow the [local-tap migration](docs/homebrew.en.md#replace-an-earlier-local-tap). For a fresh installation:
+**The public repository is `yang-wang11/homebrew-clim`, containing both source and `Formula/clim.rb`.** Its Homebrew tap name remains `yang-wang11/clim`. Stable **0.2.0** builds from the verified source archive; no bottles are supplied. If you previously used `tap-new --no-git`, first follow the [local-tap migration](docs/homebrew.en.md#replace-an-earlier-local-tap). For a fresh installation:
 
 ```sh
 brew tap yang-wang11/clim
-brew install --HEAD yang-wang11/clim/clim
+brew install yang-wang11/clim/clim
 brew list --versions yang-wang11/clim/clim
 command -v clim
 clim --version
 ```
 
-Success means Homebrew lists clim, `clim --version` prints its version, and `command -v clim` resolves to the Homebrew entry. If it resolves to an old `~/cli/bin/clim`, inspect PATH and that link instead of overwriting it. Stable releases will not need `--HEAD`.
+Success means Homebrew lists clim, `clim --version` prints `clim 0.2.0`, and `command -v clim` resolves to the Homebrew entry. If it resolves to an old `~/cli/bin/clim`, inspect PATH and that link instead of overwriting it. Development installation remains available with `brew install --HEAD yang-wang11/clim/clim`; switching an existing HEAD installation to stable is explicit. See [installation and verification limits](docs/homebrew.en.md).
 
 ## 2. Initialize
 

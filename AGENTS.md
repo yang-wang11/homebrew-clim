@@ -30,7 +30,8 @@
   PATH, recovery-journal, receipt and public-entry checks without repairing state.
 - No npm/Homebrew management, general source builds, automatic takeover, or
   background updates without a scope change. Trusted Bash is a build exception.
-  `Formula/clim.rb` installs clim itself from HEAD; it is not a brew tool backend.
+  `Formula/clim.rb` installs clim itself from a digest-pinned stable source archive
+  or HEAD; it is not a brew tool backend.
 - Do not whitelist Python/Node releases or reject their prereleases. Delegate
   actual compatibility to uv/pnpm; keep manager API adaptations explicit.
   Refresh external source aliases for new plans without weakening managed-copy

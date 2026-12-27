@@ -4,7 +4,7 @@
 
 `Formula/clim.rb` installs **clim itself**, not a brew tool backend. It requires macOS; Homebrew supplies Rust for the build, and Cargo uses the lockfile.
 
-**The public `yang-wang11/homebrew-clim` repository contains both source and `Formula/clim.rb`; its tap name is `yang-wang11/clim`.** The Formula is currently HEAD-only and builds this repository's `main`. No stable release or prebuilt bottles have been published; no stable-version URL or archive digest is invented.
+**The public `yang-wang11/homebrew-clim` repository contains both source and `Formula/clim.rb`; its tap name is `yang-wang11/clim`.** Stable 0.2.0 builds the immutable `v0.2.0` source archive with its actual SHA-256. Optional HEAD installation builds `main`; neither supplies prebuilt bottles.
 
 ## Install
 
@@ -12,7 +12,7 @@ For a fresh installation, run the commands below without checking out source, cr
 
 ```sh
 brew tap yang-wang11/clim
-brew install --HEAD yang-wang11/clim/clim
+brew install yang-wang11/clim/clim
 ```
 
 No new `~/cli/bin/clim` link is needed after installation. Existing entries are not removed automatically; check `command -v clim` for the active version. Bare `clim setup` prepares uv/pnpm at the default `~/.local/bin`, then installs or updates all registered tools; tool entries remain in `~/cli/bin`.
@@ -49,15 +49,15 @@ If `brew untap` refuses because tools from this tap are installed, stop and reta
 
 ## Update clim
 
-A normal Git tap receives remote Formula changes through `brew update`; `--fetch-HEAD` also checks the source `main` for new commits. No manual Formula copy is needed:
+A normal Git tap receives remote Formula changes through `brew update`. Stable upgrades need no manual Formula copy:
 
 ```sh
 brew update
-brew upgrade --fetch-HEAD yang-wang11/clim/clim
+brew upgrade yang-wang11/clim/clim
 clim --version
 ```
 
-Once a stable release exists and the Formula supplies its actual version, archive URL and SHA-256, users can run `brew install yang-wang11/clim/clim`, then update with `brew update` and `brew upgrade yang-wang11/clim/clim`. See [release publishing](releasing.en.md) for maintainer steps. To switch from HEAD to stable, uninstall clim first, then install stable; `~/cli` is retained.
+For development, use `brew install --HEAD yang-wang11/clim/clim` and `brew upgrade --fetch-HEAD yang-wang11/clim/clim`. To switch an existing HEAD installation to stable, explicitly run `brew uninstall yang-wang11/clim/clim`, then `brew install yang-wang11/clim/clim`; `~/cli` is retained. Inspect your installed version before switching. See [release publishing](releasing.en.md) for maintainer steps.
 
 ## Uninstall
 
@@ -69,4 +69,4 @@ Homebrew uninstall removes clim, not `~/cli`, tool data or managers under `~/.lo
 
 ## Verification boundary
 
-Read-only GitHub queries confirmed the public repository rename; the old URL redirects to the same repository. Fresh Ruby syntax and a read-only load with the installed Homebrew verified the canonical homepage, HEAD URL, `main` branch, Rust dependency and absence of stable metadata. Earlier temporary-HOME CLI checks did not complete the Formula test block or a full remote-HEAD installation because test dependencies (`minitest` / `mutex_m`) were missing. This correction does not install clim, migrate an actual tap or publish a stable release. Local Formula fixes reach remote users only after commit and push.
+The 0.2.0 source tag and GitHub Release were published, and the actual archive digest pins the stable Formula on `main` in a follow-up packaging commit. See [verification evidence](verification.md) for source tests and live temporary Graphify checks. These are not a complete clean-environment Homebrew install/test; that check remains unperformed. No actual user tap, installed clim or shell settings were changed. Earlier temporary-HOME Formula test attempts lacked `minitest` / `mutex_m` and are not passing evidence.
