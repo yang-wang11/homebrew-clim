@@ -1,0 +1,689 @@
+use crate::{
+    artifact,
+    config::{Backend, Config, Tool, validate_digest, validate_name, validate_version},
+    environment::{Environment, Environments},
+    network::Transport,
+    plan::Resolved,
+    storage::{Layout, read_yaml, reject_symlink_ancestors, write_yaml},
+};
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+#[derive(Debug, Clone)]
+pub struct InstallPlan {
+    pub id: String,
+    pub tool: Tool,
+    pub resolved: Resolved,
+    pub environment: Option<Environment>,
+    pub config_digest: String,
+}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    pub schema_version: u32,
+    pub id: String,
+    pub generation: String,
+    pub backend: crate::config::Backend,
+    pub installed_version: String,
+    pub config_digest: String,
+    pub source: Resolved,
+    pub inputs_digest: String,
+    pub environment: Option<Environment>,
+    pub exports: std::collections::BTreeMap<String, String>,
+    pub targets: BTreeMap<String, CommandTarget>,
+}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandTarget {
+    pub path: String,
+    pub sha256: String,
+}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Journal {
+    pub id: String,
+    pub old: Option<Receipt>,
+    pub new: Option<Receipt>,
+}
+pub fn config_digest(config: &Config) -> Result<String> {
+    Ok(artifact::digest(yaml_serde::to_string(config)?.as_bytes()))
+}
+fn inputs_digest(tool: &Tool, environment: Option<&Environment>) -> Result<String> {
+    Ok(artifact::digest(
+        yaml_serde::to_string(&(tool, environment))?.as_bytes(),
+    ))
+}
+fn generation_path(layout: &Layout, id: &str, generation: &str) -> Result<PathBuf> {
+    validate_name(id)?;
+    validate_name(generation)?;
+    let path = layout.path(&format!("tools/{id}/generations/{generation}"));
+    reject_symlink_ancestors(&path, &layout.root)?;
+    Ok(path)
+}
+impl Receipt {
+    pub fn matches_plan(&self, plan: &InstallPlan) -> Result<bool> {
+        Ok(self.backend == plan.tool.backend
+            && self.installed_version == plan.resolved.version
+            && self.source.sha256 == plan.resolved.sha256
+            && self.source.integrity == plan.resolved.integrity
+            && self.source.format == plan.resolved.format
+            && self.inputs_digest == inputs_digest(&plan.tool, plan.environment.as_ref())?)
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.schema_version == 1, "unsupported receipt schema");
+        validate_name(&self.id)?;
+        validate_name(&self.generation)?;
+        validate_version(&self.installed_version)?;
+        validate_digest(&self.config_digest)?;
+        validate_digest(&self.inputs_digest)?;
+        ensure!(!self.exports.is_empty(), "receipt has no exports");
+        for (name, digest) in &self.exports {
+            validate_name(name)?;
+            ensure!(name != "clim", "reserved command");
+            validate_digest(digest)?;
+        }
+        ensure!(
+            self.targets.keys().eq(self.exports.keys()),
+            "receipt command targets mismatch"
+        );
+        for target in self.targets.values() {
+            crate::config::validate_relative(&target.path)?;
+            validate_digest(&target.sha256)?;
+        }
+        ensure!(
+            self.source.version == self.installed_version,
+            "receipt version mismatch"
+        );
+        match self.backend {
+            Backend::Binary | Backend::Bash => {
+                ensure!(self.environment.is_none(), "unexpected environment");
+                validate_digest(
+                    self.source
+                        .sha256
+                        .as_deref()
+                        .context("missing artifact digest")?,
+                )?;
+            }
+            _ => {
+                let env = self
+                    .environment
+                    .as_ref()
+                    .context("receipt has no runtime")?;
+                ensure!(
+                    env.manager.kind
+                        == if self.backend == Backend::Uv {
+                            "uv"
+                        } else {
+                            "pnpm"
+                        }
+                        && env.runtime.kind
+                            == if self.backend == Backend::Uv {
+                                "python"
+                            } else {
+                                "node"
+                            },
+                    "receipt environment mismatch"
+                );
+            }
+        }
+        Ok(())
+    }
+    pub fn verify(&self, layout: &Layout) -> Result<()> {
+        self.validate()?;
+        let path = generation_path(layout, &self.id, &self.generation)?;
+        if let Some(env) = &self.environment {
+            env.runtime.verify()?;
+            let runtime_bin = path.join("runtime-bin");
+            reject_symlink_ancestors(&runtime_bin, &layout.root)?;
+            let runtime_link = runtime_bin.join(if self.backend == Backend::Pnpm {
+                "node"
+            } else {
+                "python3"
+            });
+            ensure!(
+                fs::read_link(&runtime_link)
+                    .context("retained runtime link is missing or replaced")?
+                    == env.runtime.path,
+                "retained runtime link changed"
+            );
+        }
+        for (name, digest) in &self.exports {
+            let export = path.join("exports").join(name);
+            crate::backend::executable_within(&export, &path)?;
+            ensure!(
+                artifact::file_digest(&export)? == *digest,
+                "retained command changed"
+            );
+        }
+        for target in self.targets.values() {
+            let command = path.join(&target.path);
+            crate::backend::executable_within(&command, &path)?;
+            ensure!(
+                artifact::file_digest(&command)? == target.sha256,
+                "retained command target changed"
+            );
+        }
+        Ok(())
+    }
+}
+fn pointer(layout: &Layout, id: &str) -> Result<Option<String>> {
+    validate_name(id)?;
+    let path = layout.path(&format!("tools/{id}/current"));
+    reject_symlink_ancestors(
+        path.parent().context("missing tool directory")?,
+        &layout.root,
+    )?;
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+        Ok(meta) => {
+            ensure!(
+                meta.file_type().is_symlink(),
+                "current pointer is not an owned symbolic link"
+            );
+            let target = fs::read_link(path)?;
+            let text = target.to_str().context("invalid current pointer")?;
+            let generation = text
+                .strip_prefix("generations/")
+                .context("current pointer escapes tool directory")?;
+            validate_name(generation)?;
+            Ok(Some(generation.into()))
+        }
+    }
+}
+pub fn current(layout: &Layout, id: &str) -> Result<Option<Receipt>> {
+    let Some(generation) = pointer(layout, id)? else {
+        return Ok(None);
+    };
+    let path = generation_path(layout, id, &generation)?;
+    let receipt: Receipt = read_yaml(&path.join("receipt.yaml"))?;
+    receipt.validate()?;
+    ensure!(
+        receipt.id == id && receipt.generation == generation,
+        "receipt does not match current pointer"
+    );
+    Ok(Some(receipt))
+}
+fn link_target(id: &str, name: &str) -> PathBuf {
+    PathBuf::from(format!("../tools/{id}/current/exports/{name}"))
+}
+fn check_link(layout: &Layout, id: &str, name: &str, allow_owned: bool) -> Result<bool> {
+    validate_name(id)?;
+    validate_name(name)?;
+    let path = layout.path(&format!("bin/{name}"));
+    reject_symlink_ancestors(
+        path.parent().context("missing bin directory")?,
+        &layout.root,
+    )?;
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+        Ok(meta) => {
+            ensure!(
+                allow_owned
+                    && meta.file_type().is_symlink()
+                    && fs::read_link(path)? == link_target(id, name),
+                "command {name} belongs to another tool or was replaced by its owner"
+            );
+            Ok(true)
+        }
+    }
+}
+fn preflight(
+    layout: &Layout,
+    id: &str,
+    new: &BTreeMap<String, String>,
+    old: Option<&Receipt>,
+) -> Result<()> {
+    for name in new.keys() {
+        check_link(
+            layout,
+            id,
+            name,
+            old.is_some_and(|r| r.exports.contains_key(name)),
+        )?;
+    }
+    if let Some(old) = old {
+        for name in old.exports.keys() {
+            check_link(layout, id, name, true)?;
+        }
+    }
+    Ok(())
+}
+pub fn make_plan(
+    layout: &Layout,
+    config: &Config,
+    id: &str,
+    transport: &dyn Transport,
+) -> Result<InstallPlan> {
+    make_plan_inner(layout, config, id, transport, false)
+}
+pub(crate) fn make_setup_preview(
+    layout: &Layout,
+    config: &Config,
+    id: &str,
+    transport: &dyn Transport,
+) -> Result<InstallPlan> {
+    make_plan_inner(layout, config, id, transport, true)
+}
+fn make_plan_inner(
+    layout: &Layout,
+    config: &Config,
+    id: &str,
+    transport: &dyn Transport,
+    setup_preview: bool,
+) -> Result<InstallPlan> {
+    validate_name(id)?;
+    config.validate()?;
+    let tool = config
+        .tools
+        .get(id)
+        .context("tool is not registered")?
+        .clone();
+    let old = current(layout, id)?;
+    preflight(layout, id, &tool.commands, old.as_ref())?;
+    let environment = if matches!(tool.backend, Backend::Binary | Backend::Bash) {
+        None
+    } else if setup_preview {
+        // Validate the selected runtime, but never invent an identity for the
+        // manager that setup has only planned. This plan is preview-only.
+        Environments::load(layout)?.setup_runtime(tool.backend)?;
+        None
+    } else {
+        Some(Environments::load(layout)?.get(tool.backend)?)
+    };
+    let resolved = crate::plan::resolve(&tool, transport)?;
+    if let Some(old) = old {
+        if old.installed_version == resolved.version && old.backend == tool.backend {
+            ensure!(
+                old.source.sha256 == resolved.sha256 && old.source.integrity == resolved.integrity,
+                "same version has changed integrity; inspect and uninstall explicitly before replacing"
+            );
+        } else if let (Ok(old), Ok(new)) = (
+            semver::Version::parse(old.installed_version.trim_start_matches('v')),
+            semver::Version::parse(resolved.version.trim_start_matches('v')),
+        ) {
+            ensure!(
+                new >= old,
+                "refusing implicit downgrade; use rollback or uninstall explicitly"
+            );
+        }
+    }
+    Ok(InstallPlan {
+        id: id.into(),
+        tool,
+        resolved,
+        environment,
+        config_digest: config_digest(config)?,
+    })
+}
+pub fn assert_config(layout: &Layout, expected: &str) -> Result<()> {
+    ensure!(
+        config_digest(&Config::load(&layout.path("tools.yaml"))?)? == expected,
+        "configuration changed after planning; retry the command"
+    );
+    Ok(())
+}
+pub fn prepare(layout: &Layout, plan: &InstallPlan, transport: &dyn Transport) -> Result<Receipt> {
+    if plan.tool.backend == Backend::Bash {
+        ensure!(
+            matches!(
+                plan.tool.source,
+                Some(crate::config::Source::Script { trusted: true, .. })
+            ),
+            "explicit script authorization is required; review the script and register with --allow-script"
+        );
+    }
+    assert_config(layout, &plan.config_digest)?;
+    let token = format!(
+        "g{:032}-{}",
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos(),
+        std::process::id()
+    );
+    let parent = layout.path(&format!("tools/{}/generations", plan.id));
+    layout.directory(&parent)?;
+    let path = generation_path(layout, &plan.id, &token)?;
+    fs::create_dir(&path)?;
+    layout.directory(&path.join("exports"))?;
+    match plan.tool.backend {
+        Backend::Binary => {
+            let data = transport.get(
+                plan.resolved
+                    .url
+                    .as_deref()
+                    .context("missing artifact URL")?,
+                artifact::DOWNLOAD_LIMIT,
+            )?;
+            artifact::verify(
+                &data,
+                plan.resolved.sha256.as_deref().context("missing digest")?,
+            )?;
+            artifact::unpack(
+                &data,
+                plan.resolved.format.context("missing artifact format")?,
+                &path.join("payload"),
+            )?;
+            for (name, target) in &plan.tool.commands {
+                let target = path.join("payload").join(target);
+                crate::backend::executable_within(&target, &path)?;
+                symlink(target, path.join("exports").join(name))?;
+            }
+        }
+        Backend::Bash => crate::script::install(
+            layout,
+            &plan.id,
+            &plan.tool,
+            &plan.resolved,
+            &path,
+            transport,
+        )?,
+        _ => {
+            let env = plan.environment.as_ref().context("missing environment")?;
+            env.verify(plan.tool.backend)?;
+            crate::backend::install(
+                &plan.tool,
+                &plan.resolved,
+                &env.manager,
+                &env.runtime,
+                &path,
+            )?;
+        }
+    }
+    let mut exports = BTreeMap::new();
+    let mut targets = BTreeMap::new();
+    for (name, original) in &plan.tool.commands {
+        exports.insert(
+            name.clone(),
+            artifact::file_digest(&path.join("exports").join(name))?,
+        );
+        let relative = match plan.tool.backend {
+            Backend::Binary => format!("payload/{original}"),
+            Backend::Uv => format!("uv-bin/{original}"),
+            Backend::Pnpm => format!("node/node_modules/.bin/{original}"),
+            Backend::Bash => original.clone(),
+        };
+        crate::backend::executable_within(&path.join(&relative), &path)?;
+        targets.insert(
+            name.clone(),
+            CommandTarget {
+                sha256: artifact::file_digest(&path.join(&relative))?,
+                path: relative,
+            },
+        );
+    }
+    let mut source = plan.resolved.clone();
+    source.url = source.url.map(|u| crate::network::redacted_url(&u));
+    let receipt = Receipt {
+        schema_version: 1,
+        id: plan.id.clone(),
+        generation: token,
+        backend: plan.tool.backend,
+        installed_version: plan.resolved.version.clone(),
+        config_digest: plan.config_digest.clone(),
+        inputs_digest: inputs_digest(&plan.tool, plan.environment.as_ref())?,
+        source,
+        environment: plan.environment.clone(),
+        exports,
+        targets,
+    };
+    receipt.verify(layout)?;
+    assert_config(layout, &plan.config_digest)?;
+    write_yaml(&path.join("receipt.yaml"), &receipt)?;
+    Ok(receipt)
+}
+fn sync_parent(path: &Path) -> Result<()> {
+    File::open(path.parent().context("missing parent")?)?.sync_all()?;
+    Ok(())
+}
+fn cleanup_pointer_scratch(layout: &Layout, journal: &Journal) -> Result<()> {
+    let Some(new) = &journal.new else {
+        return Ok(());
+    };
+    let path = layout.path(&format!("tools/{}/.current-{}", journal.id, new.generation));
+    reject_symlink_ancestors(
+        path.parent().context("missing tool directory")?,
+        &layout.root,
+    )?;
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
+        Ok(meta) => {
+            ensure!(
+                meta.file_type().is_symlink()
+                    && fs::read_link(&path)?.as_path()
+                        == Path::new(&format!("generations/{}", new.generation)),
+                "transaction pointer scratch was replaced; refusing recovery"
+            );
+            fs::remove_file(&path)?;
+            sync_parent(&path)?;
+        }
+    }
+    Ok(())
+}
+fn set_pointer(
+    layout: &Layout,
+    id: &str,
+    old: Option<&Receipt>,
+    new: Option<&Receipt>,
+) -> Result<()> {
+    let expected = old.map(|r| r.generation.as_str());
+    ensure!(
+        pointer(layout, id)?.as_deref() == expected,
+        "current pointer changed during transaction"
+    );
+    let path = layout.path(&format!("tools/{id}/current"));
+    if let Some(new) = new {
+        let temp = layout.path(&format!("tools/{id}/.current-{}", new.generation));
+        symlink(format!("generations/{}", new.generation), &temp)?;
+        ensure!(
+            pointer(layout, id)?.as_deref() == expected,
+            "current pointer changed before replacement"
+        );
+        fs::rename(temp, &path)?;
+    } else if old.is_some() {
+        ensure!(
+            pointer(layout, id)?.as_deref() == expected,
+            "current pointer changed before removal"
+        );
+        fs::remove_file(&path)?;
+    }
+    sync_parent(&path)
+}
+fn reconcile(layout: &Layout, journal: &Journal, target: Option<&Receipt>) -> Result<()> {
+    let names: BTreeSet<_> = journal
+        .old
+        .iter()
+        .chain(journal.new.iter())
+        .flat_map(|r| r.exports.keys())
+        .collect();
+    for name in &names {
+        check_link(layout, &journal.id, name, true)?;
+    }
+    for name in names {
+        let path = layout.path(&format!("bin/{name}"));
+        let exists = check_link(layout, &journal.id, name, true)?;
+        if target.is_some_and(|r| r.exports.contains_key(name)) {
+            if !exists {
+                symlink(link_target(&journal.id, name), &path)?;
+                sync_parent(&path)?;
+            }
+        } else if exists {
+            check_link(layout, &journal.id, name, true)?;
+            fs::remove_file(&path)?;
+            sync_parent(&path)?;
+        }
+    }
+    Ok(())
+}
+pub fn rebuild_index(layout: &Layout) -> Result<()> {
+    let mut installed = BTreeMap::new();
+    let directory = layout.path("tools");
+    reject_symlink_ancestors(&directory, &layout.root)?;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        // User files and unrecognized directories are not installed facts.
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        match fs::symlink_metadata(entry.path().join("current")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+            Ok(_) => (),
+        }
+        let id = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("invalid tool directory"))?;
+        validate_name(&id)?;
+        if let Some(receipt) = current(layout, &id)? {
+            installed.insert(id, receipt);
+        }
+    }
+    write_yaml(&layout.path("installed.yaml"), &installed)
+}
+fn finish(layout: &Layout) -> Result<()> {
+    rebuild_index(layout)?;
+    let path = layout.path("state/transaction.yaml");
+    crate::storage::regular_or_absent(&path)?;
+    fs::remove_file(&path)?;
+    sync_parent(&path)
+}
+/// Caller holds the global mutation lock; receipts and pointers, not the index, are authoritative.
+pub fn activate(layout: &Layout, receipt: Receipt) -> Result<()> {
+    receipt.verify(layout)?;
+    let old = current(layout, &receipt.id)?;
+    preflight(layout, &receipt.id, &receipt.exports, old.as_ref())?;
+    ensure!(
+        fs::symlink_metadata(layout.path("state/transaction.yaml"))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+        "recover the pending transaction first"
+    );
+    let journal = Journal {
+        id: receipt.id.clone(),
+        old,
+        new: Some(receipt),
+    };
+    write_yaml(&layout.path("state/transaction.yaml"), &journal)?;
+    // Add new entries before switching, but defer removal of old names until afterwards.
+    let mut retained = journal.new.clone().context("missing new receipt")?;
+    if let Some(old) = &journal.old {
+        for (name, digest) in &old.exports {
+            retained
+                .exports
+                .entry(name.clone())
+                .or_insert(digest.clone());
+        }
+    }
+    reconcile(layout, &journal, Some(&retained))?;
+    set_pointer(
+        layout,
+        &journal.id,
+        journal.old.as_ref(),
+        journal.new.as_ref(),
+    )?;
+    reconcile(layout, &journal, journal.new.as_ref())?;
+    finish(layout)
+}
+pub fn uninstall(layout: &Layout, id: &str) -> Result<()> {
+    let old = current(layout, id)?.context("tool is not installed")?;
+    preflight(layout, id, &BTreeMap::new(), Some(&old))?;
+    ensure!(
+        !layout.path("state/transaction.yaml").exists(),
+        "recover the pending transaction first"
+    );
+    let journal = Journal {
+        id: id.into(),
+        old: Some(old),
+        new: None,
+    };
+    write_yaml(&layout.path("state/transaction.yaml"), &journal)?;
+    set_pointer(layout, id, journal.old.as_ref(), None)?;
+    reconcile(layout, &journal, None)?;
+    finish(layout)
+}
+pub fn recover(layout: &Layout) -> Result<()> {
+    let path = layout.path("state/transaction.yaml");
+    crate::storage::regular_or_absent(&path)?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let journal: Journal = read_yaml(&path)?;
+    validate_name(&journal.id)?;
+    ensure!(
+        journal.old.is_some() || journal.new.is_some(),
+        "empty transaction"
+    );
+    for receipt in journal.old.iter().chain(journal.new.iter()) {
+        receipt.validate()?;
+        ensure!(receipt.id == journal.id, "transaction tool mismatch");
+        let actual: Receipt = read_yaml(
+            &generation_path(layout, &receipt.id, &receipt.generation)?.join("receipt.yaml"),
+        )?;
+        ensure!(
+            yaml_serde::to_string(&actual)? == yaml_serde::to_string(receipt)?,
+            "transaction receipt changed"
+        );
+    }
+    let actual = pointer(layout, &journal.id)?;
+    let new = journal.new.as_ref().map(|r| r.generation.clone());
+    let old = journal.old.as_ref().map(|r| r.generation.clone());
+    let target = if actual == new {
+        journal.new.as_ref()
+    } else if actual == old {
+        journal.old.as_ref()
+    } else {
+        bail!("transaction pointer was replaced; refusing recovery")
+    };
+    if let Some(receipt) = target {
+        receipt.verify(layout)?;
+    }
+    cleanup_pointer_scratch(layout, &journal)?;
+    reconcile(layout, &journal, target)?;
+    finish(layout)
+}
+pub fn rollback(layout: &Layout, id: &str) -> Result<Receipt> {
+    let old = current(layout, id)?.context("tool is not installed")?;
+    let directory = layout.path(&format!("tools/{id}/generations"));
+    reject_symlink_ancestors(&directory, &layout.root)?;
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        match fs::symlink_metadata(entry.path().join("receipt.yaml")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+            Ok(_) => (),
+        }
+        let generation = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("invalid generation"))?;
+        validate_name(&generation)?;
+        if generation >= old.generation {
+            continue;
+        }
+        generation_path(layout, id, &generation)?;
+        candidates.push(generation);
+    }
+    candidates.sort_by(|a, b| b.cmp(a));
+    let generation = candidates
+        .into_iter()
+        .next()
+        .context("no earlier retained generation")?;
+    let receipt: Receipt =
+        read_yaml(&generation_path(layout, id, &generation)?.join("receipt.yaml"))?;
+    ensure!(
+        receipt.id == id && receipt.generation == generation,
+        "retained receipt mismatch"
+    );
+    receipt.verify(layout)?;
+    activate(layout, receipt.clone())?;
+    Ok(receipt)
+}

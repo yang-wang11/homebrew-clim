@@ -1,0 +1,18 @@
+# Replace example URLs and zero digests with trusted, verified, platform-specific artifacts.
+# Raw artifact command is always "artifact"; archives use an explicit relative path.
+schema_version: 1
+programs:
+  node:
+    source:
+      kind: url
+      url: https://example.org/node-darwin-arm64
+      sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+      format: raw
+    command: artifact
+  pnpm:
+    source:
+      kind: url
+      url: https://example.org/pnpm-darwin-arm64
+      sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+      format: raw
+    command: artifact

@@ -1,0 +1,26 @@
+# Schema example, not a ready-to-install tool catalog.
+schema_version: 1
+trusted_hosts: []
+tools:
+  ruff:
+    backend: uv
+    package: ruff
+    version: "latest"
+    commands:
+      ruff: ruff
+  qmd:
+    backend: pnpm
+    package: "@tobilu/qmd"
+    version: "latest"
+    commands:
+      qmd: qmd
+  demo:
+    backend: binary
+    version: "latest"
+    source:
+      kind: github-release
+      repo: acme/demo
+      asset_template: "demo-{tag}-{os}-{arch}.tar.gz"
+      # Require the release asset SHA-256, or provide a verified sha256 explicitly.
+    commands:
+      demo: demo
