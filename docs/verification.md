@@ -6,6 +6,27 @@ they are not assertions about today's CLI or filesystem. Use the
 [current usage guide](usage.en.md) for commands and the
 [current design](superpowers/specs/2026-12-27-clim-v1-design.md) for contracts.
 
+## Stable 0.2.0 publication (2026-12-28)
+
+- Source commit `edc66ec` was pushed to `main`, tagged immutably as `v0.2.0`,
+  and published as the [clim 0.2.0 GitHub Release](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0).
+  Follow-up packaging commit `1962266` was pushed to `main`; the source tag was
+  not moved to include its own archive digest.
+- The actual tag archive downloaded from the Formula's canonical URL has SHA-256
+  `1262b04ed6678f7020a61145f04ba1dea3c36c3b0fa8e7ee969cc4b100028eab`.
+  Extracted release source built successfully with `cargo build --release --locked
+  --offline`; the resulting binary reports `clim 0.2.0`.
+- `ruby -c Formula/clim.rb` passed. A read-only load using the installed Homebrew
+  explicitly checked stable version `0.2.0`, the canonical tag archive URL and its
+  actual digest. No tap, package installation or shell setting was modified.
+- Updated packaging documentation checks covered 20 Markdown files, 74 local
+  links/anchors and 67 shell examples, including indented fences. Diff checks and
+  manual review passed. Dedicated secret scanners were unavailable; targeted
+  credential-pattern checks are not a comprehensive automated secret audit.
+- This is a source release without bottles. Complete clean-environment Homebrew
+  installation and the Formula test block remain unperformed; archive build and
+  read-only Formula loading do not substitute for those integration checks.
+
 ## clim 0.2.0 release checks (2026-12-28)
 
 - `cargo fmt --check`, `cargo test --locked` (**159 passing tests**),
