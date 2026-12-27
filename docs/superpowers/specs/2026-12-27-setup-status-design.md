@@ -2,7 +2,7 @@
 
 This specification reflects the current setup contract. Earlier implementation
 plans are historical; see the [current design](2026-12-27-clim-v1-design.md) and
-[latest verification evidence](../../verification.md#default-setup-directories-and-tool-registration).
+[latest verification evidence](../../verification.md#concurrent-tool-installation-and-registration-guidance).
 
 ## Intent and scope
 
@@ -31,6 +31,11 @@ adjacent files. Retain old generations for receipts that reference them.
   including missing installations and configured fixed versions. It reports tools
   separately, continues independent failures and returns nonzero on any failure.
   Selected-backend setup does not process all tools; `setup binary` only initializes.
+- The tool phase shares the install/update batch pool, with at most ten workers
+  resolving, installing and verifying separate generations. A single coordinator
+  activates them through the existing journal and rebuilds shared state. Results
+  retain ID order, even when preparation and activation finish out of order.
+  Manager preparation/publication finishes before this phase starts.
 - At most two workers prepare managers concurrently. The coordinator joins all
   preparation results before serial ownership-checked journal publication, reloads
   state and merges only the selected backend. No fixed network speedup is promised.

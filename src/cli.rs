@@ -5,7 +5,14 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+};
 
 #[derive(Debug, Parser)]
 #[command(version, about = "Isolated personal CLI management")]
@@ -76,6 +83,9 @@ pub struct Register {
     /// Registry package; defaults to ID for uv/pnpm. Override for aliases or scoped names.
     #[arg(long)]
     pub package: Option<String>,
+    /// Existing Python/Node path for this uv/pnpm tool only; no runtime download or fallback.
+    #[arg(long)]
+    pub runtime: Option<PathBuf>,
     #[arg(long, default_value = "latest")]
     pub version: String,
     /// Export NAME or NAME=PAYLOAD_PATH/ORIGINAL_COMMAND. Repeat for multiple commands.
@@ -191,6 +201,7 @@ impl Register {
             "script options require bash backend"
         );
         let tool = Tool {
+            runtime: self.runtime.clone(),
             backend: self.backend,
             version: self.version.clone(),
             package: self
@@ -545,7 +556,7 @@ fn batch_with_transport(
     layout: &Layout,
     config: &Config,
     targets: &Targets,
-    transport: &dyn crate::network::Transport,
+    transport: &(dyn crate::network::Transport + Sync),
     update: bool,
     dry_run: bool,
     setup_managers: Option<&Value>,
@@ -560,82 +571,170 @@ fn batch_with_transport(
     } else {
         config.tools.keys().cloned().collect()
     };
-    let mut results = Vec::new();
-    let mut success = true;
-    for id in ids {
-        let result = (|| -> Result<Value> {
-            let tool = config.tools.get(&id).context("tool is not registered")?;
-            if dry_run {
-                ensure!(
-                    !crate::dependencies::manager_publication_pending(layout)?,
-                    "pending manager publication; run a real command to recover"
-                );
-                ensure!(
-                    !fs_exists(&layout.path("state/transaction.yaml")),
-                    "pending transaction; run a real command to recover"
-                );
-            }
-            let current = crate::lifecycle::current(layout, &id)?;
-            if update && !targets.all && current.is_none() {
-                return Ok(json!({"id":id,"status":"not-installed"}));
-            }
-            if update && !targets.all && tool.version != "latest" {
-                return Ok(json!({"id":id,"status":"pinned"}));
-            }
-            if !dry_run {
-                crate::lifecycle::recover(layout)?;
-            }
-            let plan = if dry_run
-                && matches!(tool.backend, Backend::Uv | Backend::Pnpm)
-                && setup_managers.is_some()
-            {
-                let managers = setup_managers.context("missing setup context")?;
-                ensure!(
-                    managers["results"]
-                        .as_array()
-                        .is_some_and(|results| results.iter().any(|result| {
-                            result["backend"] == json!(tool.backend)
-                                && result["status"] == "planned"
-                        })),
-                    "required manager was not planned successfully"
-                );
-                crate::lifecycle::make_setup_preview(layout, config, &id, transport)?
-            } else {
-                crate::lifecycle::make_plan(layout, config, &id, transport)?
-            };
-            if dry_run {
-                return Ok(
-                    json!({"id":id,"status":"planned","installed_version":current.as_ref().map(|r|&r.installed_version),"target_version":plan.resolved.version,"backend":tool.backend,"dry_run":dry_run}),
-                );
-            }
-            if update
-                && current
-                    .as_ref()
-                    .map(|r| r.matches_plan(&plan))
-                    .transpose()?
-                    .unwrap_or(false)
-            {
-                let receipt = current.as_ref().context("missing installation")?;
-                receipt.verify(layout)?;
-                verify_command_links(layout, &id, &receipt.exports)?;
-                return Ok(json!({"id":id,"status":"up-to-date","version":plan.resolved.version}));
-            }
-            let receipt = crate::lifecycle::prepare(layout, &plan, transport)?;
-            crate::lifecycle::assert_config(layout, &plan.config_digest)?;
-            crate::lifecycle::activate(layout, receipt.clone())?;
-            Ok(
-                json!({"id":id,"status":"installed","version":receipt.installed_version,"generation":receipt.generation}),
-            )
-        })();
-        match result {
-            Ok(value) => results.push(value),
-            Err(error) => {
-                success = false;
-                results.push(json!({"id":id,"status":"failed","error":format!("{error:#}")}));
-            }
-        }
+    if !dry_run {
+        crate::lifecycle::recover(layout)?;
     }
+    let preparation = BatchPreparation {
+        layout,
+        config,
+        targets,
+        transport,
+        update,
+        dry_run,
+        setup_managers,
+    };
+    let workers = ids.len().min(MAX_TOOL_WORKERS);
+    let next = AtomicUsize::new(0);
+    let mut results = vec![None; ids.len()];
+    let mut success = true;
+    std::thread::scope(|scope| -> Result<()> {
+        // Bound both worker creation and prepared receipts awaiting publication.
+        let (sender, receiver) = mpsc::sync_channel(workers);
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let sender = sender.clone();
+                let preparation = &preparation;
+                let ids = &ids;
+                let next = &next;
+                scope.spawn(move || {
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(id) = ids.get(index) else { break };
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            preparation.prepare(id)
+                        }))
+                        .unwrap_or_else(|_| {
+                            Err(anyhow::anyhow!("tool preparation worker panicked"))
+                        });
+                        if sender.send((index, result)).is_err() {
+                            break;
+                        }
+                    }
+                })
+            })
+            .collect();
+        drop(sender);
+        for (index, prepared) in receiver {
+            // Only this coordinator may touch the shared journal, pointers and index.
+            let result = prepared.and_then(|prepared| match prepared {
+                PreparedTool::Ready(value) => Ok(value),
+                PreparedTool::Install(receipt) => {
+                    crate::lifecycle::recover(layout)?;
+                    crate::lifecycle::assert_config(layout, &receipt.config_digest)?;
+                    let value = json!({"id":receipt.id,"status":"installed","version":receipt.installed_version,"generation":receipt.generation});
+                    crate::lifecycle::activate(layout, *receipt)?;
+                    Ok(value)
+                }
+            });
+            results[index] = Some(match result {
+                Ok(value) => value,
+                Err(error) => {
+                    success = false;
+                    json!({"id":ids[index],"status":"failed","error":format!("{error:#}")})
+                }
+            });
+        }
+        for handle in handles {
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("batch worker panicked outside tool preparation"))?;
+        }
+        Ok(())
+    })?;
+    let results: Vec<_> = results
+        .into_iter()
+        .map(|value| value.context("batch worker did not return a tool result"))
+        .collect::<Result<_>>()?;
     Ok(json!({"success":success,"results":results}))
+}
+
+const MAX_TOOL_WORKERS: usize = 10;
+
+enum PreparedTool {
+    Ready(Value),
+    Install(Box<crate::lifecycle::Receipt>),
+}
+
+struct BatchPreparation<'a> {
+    layout: &'a Layout,
+    config: &'a Config,
+    targets: &'a Targets,
+    transport: &'a (dyn crate::network::Transport + Sync),
+    update: bool,
+    dry_run: bool,
+    setup_managers: Option<&'a Value>,
+}
+
+impl BatchPreparation<'_> {
+    fn prepare(&self, id: &str) -> Result<PreparedTool> {
+        let Self {
+            layout,
+            config,
+            targets,
+            transport,
+            update,
+            dry_run,
+            setup_managers,
+        } = *self;
+        let tool = config.tools.get(id).context("tool is not registered")?;
+        if dry_run {
+            ensure!(
+                !crate::dependencies::manager_publication_pending(layout)?,
+                "pending manager publication; run a real command to recover"
+            );
+            ensure!(
+                !fs_exists(&layout.path("state/transaction.yaml")),
+                "pending transaction; run a real command to recover"
+            );
+        }
+        let current = crate::lifecycle::current(layout, id)?;
+        if update && !targets.all && current.is_none() {
+            return Ok(PreparedTool::Ready(
+                json!({"id":id,"status":"not-installed"}),
+            ));
+        }
+        if update && !targets.all && tool.version != "latest" {
+            return Ok(PreparedTool::Ready(json!({"id":id,"status":"pinned"})));
+        }
+        let plan = if dry_run
+            && matches!(tool.backend, Backend::Uv | Backend::Pnpm)
+            && setup_managers.is_some()
+        {
+            let managers = setup_managers.context("missing setup context")?;
+            ensure!(
+                managers["results"]
+                    .as_array()
+                    .is_some_and(|results| results.iter().any(|result| {
+                        result["backend"] == json!(tool.backend) && result["status"] == "planned"
+                    })),
+                "required manager was not planned successfully"
+            );
+            crate::lifecycle::make_setup_preview(layout, config, id, transport)?
+        } else {
+            crate::lifecycle::make_plan(layout, config, id, transport)?
+        };
+        if dry_run {
+            return Ok(PreparedTool::Ready(
+                json!({"id":id,"status":"planned","installed_version":current.as_ref().map(|r|&r.installed_version),"target_version":plan.resolved.version,"backend":tool.backend,"dry_run":dry_run}),
+            ));
+        }
+        if update
+            && current
+                .as_ref()
+                .map(|r| r.matches_plan(&plan))
+                .transpose()?
+                .unwrap_or(false)
+        {
+            let receipt = current.as_ref().context("missing installation")?;
+            receipt.verify(layout)?;
+            verify_command_links(layout, id, &receipt.exports)?;
+            return Ok(PreparedTool::Ready(
+                json!({"id":id,"status":"up-to-date","version":plan.resolved.version}),
+            ));
+        }
+        let receipt = crate::lifecycle::prepare(layout, &plan, transport)?;
+        Ok(PreparedTool::Install(Box::new(receipt)))
+    }
 }
 fn installation_issues(layout: &Layout, config: &Config) -> Result<Vec<String>> {
     let mut issues = Vec::new();
@@ -697,6 +796,9 @@ fn verify_command_links(
 fn fs_exists(path: &std::path::Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
+
+#[cfg(test)]
+mod batch_tests;
 
 #[cfg(test)]
 mod setup_tests {

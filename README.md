@@ -35,6 +35,10 @@ Success means exit code 0, uv/pnpm marked `ready` in `status`, and `config_file`
 
 Workflow: **register → preview → install → check version**. `register` does not install; register each ID only once. `setup` installs all registrations; `install <id>` installs one. uv/pnpm package and command names default to ID; use `--package` / `--command` only for overrides.
 
+See [registration details](docs/usage.en.md#registration-id-package-and-exported-commands) for scoped packages (`@tobilu/qmd`), different package/command names (`graphifyy` / `graphify`) and Bash command targets (`agy`). `--allow-script` grants trust, not a command entry; arbitrary Bash installers also need `--command`.
+uv/pnpm tools can select an existing Python/Node independently with `register --runtime /absolute/path`; existing IDs use their YAML `runtime` field. No automatic runtime download or fallback occurs. See [Graphify and safe diagnostics](docs/usage.en.md#per-tool-runtime-and-safe-installation-diagnostics).
+`install --all`, `update --all` and setup's tool phase prepare up to **10 tools concurrently across uv, pnpm, Bash and binary**, not ten per backend; activation and shared-state publication remain serial. See [batch concurrency](docs/usage.en.md#batch-installation-and-concurrency).
+
 ### bash: Herdr
 
 Review the installer and its subsequent downloads first:

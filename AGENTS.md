@@ -18,6 +18,11 @@
   without inventing identities for managers that are only planned.
   Create missing setup directories with mode 0755 before downloads, preserving
   existing permissions; reject conflicts/access errors without privilege escalation.
+- Tool batches share at most ten workers across uv, pnpm, Bash and binary for
+  resolution, installation and verification, not ten per backend or serial backend
+  groups. Only the coordinator recovers/publishes the installation journal,
+  active pointers, public entries and index. Preserve sorted results, independent
+  failures, pins and zero-write previews; the manager and tool phases do not overlap.
 - Keep ten subcommands: setup, register, unregister, list, install, update,
   rollback, uninstall, status, inspect-script. Do not restore init/check/info/doctor.
   `setup binary` initializes without manager downloads; `install --dry-run` previews
@@ -30,6 +35,10 @@
   actual compatibility to uv/pnpm; keep manager API adaptations explicit.
   Refresh external source aliases for new plans without weakening managed-copy
   or existing-generation integrity checks.
+- Optional per-tool `runtime` / `register --runtime` selects an existing absolute
+  Python/Node path for uv/pnpm only; omission preserves old serialized intent and
+  defaults. Never silently fall back, download runtimes or alter shared defaults.
+  Child failures expose only fixed diagnostic categories, not child output.
 - Configuration/state use strict YAML. Personal state is ignored; examples are
   trackable. `tools.yaml` is intent, `receipt.yaml`/`current` are installed facts,
     and `installed.yaml` is a rebuildable index. Preserve unknown user files/data.

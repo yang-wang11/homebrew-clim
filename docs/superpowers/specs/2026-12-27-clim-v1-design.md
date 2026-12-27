@@ -6,6 +6,7 @@
 
 - macOS arm64/x86_64，Rust 1.94、edition 2024；单程序，内置 binary、uv、pnpm、bash 后端，无 npm、Homebrew、通用源码构建或后台更新。用户追加了 curl/Bash 安装器支持，作为显式信任的例外。
 - `setup → register → install/update → rollback/uninstall`；注册不安装；`update --all` 处理全部注册项，包括首次安装和固定版本（遵守配置）；单项 `update <id>` 保留仅更新已安装 latest 的行为。所有后端在来源摘要及配置匹配、安装和公共命令入口校验通过时报告 up-to-date；Bash 不重跑未变的脚本，主动重装使用 install。
+- `install --all`、`update --all` 与裸 setup 的工具阶段由 uv、pnpm、Bash、binary 共用最多 10 个并发任务，不按后端分组串行或每种后端各开 10 个；解析、后端安装和验证在独立代次中进行，协调者串行恢复与发布共享事务、入口和索引。结果按 ID 排序，单项失败独立报告，预览不写状态。管理器准备与工具阶段不重叠。
 - 用户批准合并四个重复入口，保留十个子命令：setup、register、unregister、list、install、update、rollback、uninstall、status、inspect-script。`setup binary` 只初始化、不下载管理器；`install --dry-run` 代替 check；`list [id]` 显示概览或单项详情；`status --verify` 保留依赖报告并增加原 doctor 的只读安装检查，不修复事务或入口。旧命令不保留别名；YAML 和安装记录不迁移。保留卸载与删除注册的区别、回滚和脚本审核能力，避免为减少入口改变安全边界。
 - 公共出口 `~/cli/bin`；工具按 `tools/<id>/generations/<id>` 存储，`current` 指向活跃代次。完整环境不得搬迁。
 - `tools.yaml` 为期望配置；`receipt.yaml` 为真实安装事实；`installed.yaml` 为可重建索引；`environments.yaml` 记录受管/外部环境。个人配置及运行目录默认加入根 `.gitignore`，示例和 Cargo.lock 保留。
@@ -15,6 +16,7 @@
 - 每工具一个后端，latest 或精确版本。uv/pnpm 注册默认包名和命令名为 ID，保留显式覆盖；binary/bash 除下述 Herdr 预设外仍需声明命令目标。直接 URL 未提供 SHA-256 时注册自动下载、计算并固定摘要；先完整校验注册和命令冲突，再下载，失败不写配置。显式摘要继续支持且注册不下载；自动摘要不证明发布者身份。拒绝未知字段、重复 YAML 键、命令冲突、路径逃逸、任意模板代码。
 - Binary 支持 HTTPS 直接 URL、版本 JSON 元数据、GitHub 正式 Release；明确平台与唯一资产，必须可信来源及 SHA-256，不执行远程安装脚本。原始文件、tar、tar.gz；安全拒绝链接/特殊文件/逃逸路径，限制下载和解压体积、条目数量。
 - Python 使用 uv tool 私有目录与显式解释器，默认只接受 wheel、拒绝源码、editable 和 Git 源，不绕过安全策略。
+- clim 0.2.0 支持 uv/pnpm 单工具可选绝对 `runtime` 路径及 `register --runtime`；只选择已有 Python/Node，不修改共享默认、不静默换版本或下载。省略字段保持原有配置序列化和摘要；记录所选身份，失败保留旧代。安装失败仅输出静态分类和所选 Python，不回显原始子进程输出；未知原因仍隐藏。
 - Node 使用 pnpm 每代独立本地项目及私有 store，安装脚本默认禁用；启用时必须精确包/版本许可。先禁脚本安装并校验固定根包完整性，再对该依赖图执行授权 rebuild，前后校验冻结的锁文件。保留 pnpm 锁文件，强制 engineStrict，明确运行时；不回退 npm。
 - Bash 使用 HTTPS 脚本 URL、明确 SHA-256、显式 trusted 授权；inspect-script 只下载审核，不执行。参数独立传递，不使用 eval/命令字符串。私有 HOME/XDG，新代目录安装，显式声明新代内的命令及环境；持久数据在 data/<id>，默认忽略。安装脚本保存后本地执行，15 分钟期限，2 MiB 脚本/子进程输出限制。不是沙箱：信任覆盖脚本、后续下载/构建及外部副作用，失败和回滚不能撤销外部修改。版本标识仅跟踪脚本摘要；update 不重跑未变且校验通过的安装，不声称探测真实应用版本；摘要变更须重新审核。
 - 默认 `setup` 从官方发行页安装最新稳定版 uv/pnpm 的完整受管副本，并将入口链接到 `~/.local/bin`；仅替换当前根已记录且校验通过的链接。可显式选择管理器路径或通过 HTTPS/校验 bootstrap 安装环境。`status` 在初始化前后均只读报告 uv/pnpm/Python/Node/Bash。运行时缺失不阻止独立管理器安装，但对应工具安装仍要求可用运行时；不自动下载运行时或修改 shell 配置。详情见 `2026-12-27-setup-status-design.md`。

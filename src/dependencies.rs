@@ -440,6 +440,7 @@ fn distribution(kind: &str) -> Result<(Tool, String)> {
     };
     Ok((
         Tool {
+            runtime: None,
             backend: Backend::Binary,
             version: "latest".into(),
             package: None,

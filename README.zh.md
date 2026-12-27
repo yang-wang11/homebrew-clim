@@ -35,6 +35,10 @@ export PATH="$HOME/cli/bin:$HOME/.local/bin:$PATH"
 
 流程：**注册 → 预览 → 安装 → 检查版本**。`register` 不安装，同一 ID 只注册一次；`setup` 安装全部注册项，`install <id>` 可单独安装。uv/pnpm 的包名和命令名默认取 ID；需要别名时才提供 `--package` / `--command`。
 
+详见[注册说明](docs/usage.md#注册区分-id包名和导出命令)：作用域包 `@tobilu/qmd`、包名与命令名不同的 `graphifyy` / `graphify`，以及 Bash 命令目标 `agy`。`--allow-script` 只是信任授权，不会创建命令入口；通用 Bash 安装器还须声明 `--command`。
+uv/pnpm 工具可用 `register --runtime /absolute/path` 独立选择已安装的 Python/Node；已有 ID 使用 YAML `runtime` 字段。不会自动下载或切换运行时。参见 [Graphify 与安全诊断](docs/usage.md#单工具运行时与安全安装诊断)。
+`install --all`、`update --all` 和 setup 的工具阶段由 **uv、pnpm、Bash 和 binary 共用最多 10 个并发任务**，不是每种后端各 10 个；激活和共享状态发布仍串行。详见[批量并发](docs/usage.md#批量安装与并发)。
+
 ### bash：Herdr
 
 先审核安装脚本及其后续下载：

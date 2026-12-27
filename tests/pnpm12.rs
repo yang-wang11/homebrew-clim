@@ -55,6 +55,7 @@ esac
         let generation = tmp.path().join("generation");
         fs::create_dir(&generation).unwrap();
         let tool = Tool {
+            runtime: None,
             backend: Backend::Pnpm,
             version: "latest".into(),
             package: Some("example-tool".into()),

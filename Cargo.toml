@@ -1,9 +1,9 @@
 [package]
 name = "clim"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
-description = "Isolated personal CLI management with binary, uv and pnpm backends"
+description = "Isolated personal CLI management with binary, uv, pnpm and trusted Bash backends"
 repository = "https://github.com/yang-wang11/homebrew-clim"
 
 [dependencies]

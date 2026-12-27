@@ -69,6 +69,8 @@ pub struct Tool {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<std::path::PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
     pub commands: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -137,6 +139,25 @@ impl Config {
 impl Tool {
     pub fn validate(&self) -> Result<()> {
         validate_version(&self.version)?;
+        if let Some(runtime) = &self.runtime {
+            ensure!(
+                matches!(self.backend, Backend::Uv | Backend::Pnpm),
+                "runtime override requires uv or pnpm"
+            );
+            ensure!(
+                runtime.is_absolute()
+                    && !runtime
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir)),
+                "runtime must be an absolute path without .."
+            );
+            ensure!(
+                runtime
+                    .to_str()
+                    .is_some_and(|path| !path.chars().any(char::is_control)),
+                "runtime path must be UTF-8 without control characters"
+            );
+        }
         ensure!(!self.commands.is_empty(), "declare at least one command");
         for (name, target) in &self.commands {
             validate_name(name)?;

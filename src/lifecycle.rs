@@ -292,10 +292,23 @@ fn make_plan_inner(
     } else if setup_preview {
         // Validate the selected runtime, but never invent an identity for the
         // manager that setup has only planned. This plan is preview-only.
-        Environments::load(layout)?.setup_runtime(tool.backend)?;
+        if let Some(path) = tool.runtime.as_deref() {
+            crate::environment::Identity::capture(
+                if tool.backend == Backend::Uv {
+                    "python"
+                } else {
+                    "node"
+                },
+                path,
+                None,
+                false,
+            )?;
+        } else {
+            Environments::load(layout)?.setup_runtime(tool.backend)?;
+        }
         None
     } else {
-        Some(Environments::load(layout)?.get(tool.backend)?)
+        Some(Environments::load(layout)?.get_with_runtime(tool.backend, tool.runtime.as_deref())?)
     };
     let resolved = crate::plan::resolve(&tool, transport)?;
     if let Some(old) = old {

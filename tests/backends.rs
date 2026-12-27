@@ -68,6 +68,7 @@ fn pnpm_install_pins_version_enforces_engines_and_denies_scripts() {
     let generation = tmp.path().join("generation");
     fs::create_dir(&generation).unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Pnpm,
         version: "latest".into(),
         package: Some("example-tool".into()),
@@ -107,6 +108,7 @@ fn uv_install_disables_builds_downloads_and_uses_private_tool_paths() {
     let generation = tmp.path().join("generation");
     fs::create_dir(&generation).unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Uv,
         version: "latest".into(),
         package: Some("ruff".into()),
@@ -142,6 +144,7 @@ fn uv_normalizes_repeated_and_mixed_package_name_separators() {
         let generation = tmp.path().join("generation");
         fs::create_dir(&generation).unwrap();
         let tool = Tool {
+            runtime: None,
             backend: Backend::Uv,
             version: "latest".into(),
             package: Some(package.into()),
@@ -192,6 +195,7 @@ fn retained_pnpm_receipts_reject_missing_replaced_and_redirected_runtime_links()
     )
     .unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Pnpm,
         version: "latest".into(),
         package: Some("example-tool".into()),
@@ -264,6 +268,7 @@ fn pnpm_export_uses_selected_runtime_with_nonstandard_filename_and_preserves_arg
     let generation = tmp.path().join("generation");
     fs::create_dir(&generation).unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Pnpm,
         version: "latest".into(),
         package: Some("example-tool".into()),
@@ -339,6 +344,7 @@ fn pnpm_build_authorization_cannot_execute_before_integrity_verification() {
     let generation = tmp.path().join("generation");
     fs::create_dir(&generation).unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Pnpm,
         version: "latest".into(),
         package: Some("example-tool".into()),
@@ -396,6 +402,7 @@ esac"#,
     let generation = tmp.path().join("generation");
     fs::create_dir(&generation).unwrap();
     let tool = Tool {
+        runtime: None,
         backend: Backend::Pnpm,
         version: "latest".into(),
         package: Some("example-tool".into()),

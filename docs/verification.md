@@ -1,10 +1,51 @@
 # Verification evidence
 
-The first section records the latest packaging checks. Earlier implementation
+The first section records the latest behavior and documentation checks. Earlier implementation
 and historical sections retain their original test counts, command names and observed entry paths;
 they are not assertions about today's CLI or filesystem. Use the
 [current usage guide](usage.en.md) for commands and the
 [current design](superpowers/specs/2026-12-27-clim-v1-design.md) for contracts.
+
+## clim 0.2.0 release checks (2026-12-28)
+
+- `cargo fmt --check`, `cargo test --locked` (**159 passing tests**),
+  `cargo clippy --locked --all-targets -- -D warnings` and
+  `cargo build --release --locked` passed on macOS arm64. The built CLI reports
+  `clim 0.2.0`; the dependency lockfile was retained without dependency changes.
+- Six runtime regressions cover uv/pnpm tool overrides, unchanged shared defaults,
+  legacy serialized configuration, invalid paths/backends, missing default runtimes
+  and failed installation preserving the old receipt, pointer, exports and index.
+  Four diagnostic regressions cover fixed error categories, typed failures,
+  synthetic credential non-disclosure, unknown errors and successful subprocesses.
+- Real temporary-root installation used the existing uv 0.14.0 with default
+  Python 3.15.3 and a Graphify-only Python 3.13.18 override. Actual clim setup,
+  registration, preview and installation of `graphifyy==0.9.134` succeeded;
+  the receipt records Python 3.13.18 and `graphify --help` exits successfully.
+  Reattempting with Python 3.15.3 failed with a safe compatible-wheels diagnostic
+  and preserved the installed index, current generation and public command.
+  After restoring the registration and temporarily putting the test bin in PATH,
+  `status --verify --json` reports `healthy: true` and no issues. No real user
+  installation, runtime selection or shell configuration was changed.
+- Independent read-only review of the complete tracked/untracked change found no
+  Critical, High or Medium issue and passed 17 focused regressions. Full-suite
+  and live installation evidence above were checked separately by the implementer.
+- Documentation validation checked 20 Markdown files, 68 local links/anchors and
+  63 shell examples. `git diff --check HEAD` passed. Manual review and a targeted
+  credential-pattern check covered all 28 changed/new files; no dedicated secret
+  scanner was available, so this is not a comprehensive automated secret audit.
+- The source release and subsequent stable Formula publication are separate steps.
+  A complete Homebrew install/test in a clean macOS environment and prebuilt
+  bottles were not performed or produced by these checks.
+
+## Concurrent tool installation and registration guidance
+
+- `install --all`, `update --all` and the tool phase of bare `setup` now share at most **10 scoped workers** across uv, pnpm, Bash and binary for resolution, downloads, backend installation and verification; this is not a separate limit for each backend. Worker count and the prepared-receipt queue are bounded. One coordinator recovers and publishes the shared journal, current pointers, command links and installed index serially; results retain tool-ID order rather than completion order. The two-manager setup phase completes before tool workers begin.
+- Six regressions passed: 23 binary tools reach exactly ten overlapping downloads and produce a complete verified index; failed and panicking downloads preserve an old working installation while other tools finish; mixed binary/Bash tools share the limit and execute their verified temporary-root commands; a publication conflict preserves an unmanaged user entry while other tools publish; previews write no installation state and verified updates skip downloads; an empty batch starts no installation work. The first overlap and panic tests failed against the serial implementation before the fix.
+- A seventh regression uses 15 mixed uv/pnpm/Bash registrations with temporary fixture managers and installers. Ten installer processes must enter a shared rendezvous before any can finish, and that first wave includes all three backends. All 15 installations produce verified receipts, public commands and a complete index, with no pending journal. This tests overlapping installation processes, not only overlapping metadata requests.
+- Fresh `cargo test --locked` passed **149 tests**, and `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --release --locked` passed. Existing uv/pnpm backend tests cover per-generation manager/runtime isolation and installation checks; a live concurrent upstream installation across all four backends was not performed. Worker-start failure and panic cleanup after generation creation remain direct-test gaps.
+- Both usage guides now explain registration ID versus package versus exported commands, defaults and aliases, multiple exports, exact build permissions, and the difference between script trust and command declaration. Examples cover `graphifyy`/`graphify`, `@tobilu/qmd`/`qmd` and Antigravity's `agy` with a private-HOME target. Both READMEs, `AGENTS.md` and current specifications describe the same ten-worker/serial-publication contract.
+- Read-only registry checks identified npm `graphify@1.0.0` as a random-graph library without a `bin` entry. The verified PyPI `graphifyy` wheel exports `graphify` and `graphify-mcp`. Both usage guides explain that these are different packages and that an existing correct uv registration needs installation, not repeated registration. No actual Graphify installation or removal of the unrelated npm dependency was performed.
+- All **18 Markdown files**, **66 local links/anchors** and **65 shell blocks** passed checks, with four bilingual command pairs matching. Tests use isolated temporary roots and fixture installers; no real-HOME installation, shell modification, Homebrew installation, commit, push or stable Release was performed for this change. Package examples are guidance, not a guarantee of live upstream compatibility.
 
 ## Official Homebrew tap after repository rename
 
@@ -35,7 +76,7 @@ verification results. In particular, old `init`, `check`, `info` and `doctor`
 examples predate command consolidation; use `setup binary`, `install --dry-run`,
 `list` and `status --verify` instead. Old observations that `~/cli/bin/clim` existed
 do not override the later record of its absence. Preserve historical test totals
-rather than replacing them with the latest 142-test result.
+rather than replacing them with the latest result above.
 
 ### Concurrent default setup (earlier)
 

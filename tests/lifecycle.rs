@@ -20,6 +20,7 @@ fn root() -> (tempfile::TempDir, Layout) {
 }
 fn config(version: &str, data: &[u8], commands: &[&str]) -> Config {
     let tool = Tool {
+        runtime: None,
         backend: Backend::Binary,
         version: version.into(),
         package: None,

@@ -96,7 +96,10 @@ pub fn install(
                 generation,
                 &env,
                 Duration::from_secs(300),
-            )?;
+            )
+            .with_context(|| {
+                format!("uv install failed with selected Python {}", runtime.version)
+            })?;
             verify_python_version(generation, package, &resolved.version)?;
             for (name, original) in &tool.commands {
                 let command = generation.join("uv-bin").join(original);

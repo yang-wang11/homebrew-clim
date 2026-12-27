@@ -84,7 +84,24 @@ pnpm 官方管理器归档中的 hard links [硬链接] 只允许引用同一归
 
 uv/pnpm 默认用 ID 作为包名和命令名；仅在包名不同、使用 scoped package [带作用域包名] 或导出别名时提供 `--package` / `--command`。binary/bash 仍需显式命令目标，唯独精确的 Herdr 官方脚本 URL 自动补齐安装变量和命令路径；不猜测任意归档或脚本路径。`--url` 未提供 `--sha256` 时自动下载并计算摘要，写入严格 YAML；后续安装仍校验该摘要，不自动接受内容变化。已有摘要参数继续兼容，提供时注册不下载。`register --dry-run` 展示推断值及摘要，不保存配置；自动摘要需要网络。自动摘要只固定首次下载内容，不证明发布者身份。`--metadata` / `--repo` 的解析规则不变。
 
-#### uv：安装 Python CLI（Ruff）
+#### 注册：区分 ID、包名和导出命令
+
+这三个名称可以分别选择：
+
+| 字段 | 含义 | 示例 |
+| --- | --- | --- |
+| 位置参数 `<id>` | `tools.yaml` 中的键；供 `install`、`update`、`list` 使用 | `graphify` |
+| `--package` | 要安装的 registry distribution [注册表发行包]；uv/pnpm 默认等于 ID | `graphifyy` 或 `@tobilu/qmd` |
+| `--command NAME=TARGET` | `<root>/bin` 中的公共命令及其启动的包命令或安装文件 | `graphify=graphify` 或 `agy=home/.local/bin/agy` |
+
+- uv/pnpm：`TARGET` 是包实际提供的可执行命令名，不是文件路径。不传 `--command` 时导出 `ID=ID`；仅设置 `--package` 不会发现或改变命令名。应查看包文档、Python console entry points [控制台入口] 或 npm `bin` 元数据。
+- Bash：`TARGET` 是相对于安装代次的文件路径，目标必须留在该代内。不要填写绝对路径、`~/cli/bin` 或整段 Shell 命令。
+- 提供任意一个 `--command` 就会替换默认导出集合。多个命令需要分别重复指定；若别名和原命令都需要，两者都要列出。所有注册项的公共命令名必须唯一，`clim` 为保留名。`--command NAME` 只是 `NAME=NAME` 的简写，不会自动查找可执行文件。
+- `register` 要求配置已初始化，但不要求包已经安装。仅初始化、不下载管理器可用 `clim setup binary`，也可按下文准备指定后端。注册不检查声明的可执行文件是否存在，安装时才检查。它也不会把 `<root>/bin` 加入 PATH；PATH 中其他同名命令不证明 clim 已完成安装。
+- 新 ID 只注册一次。已有 ID 先用 `clim list <id>` 检查，再编辑 `tools.yaml` 中对应条目，保留其他项，最后预览并安装/更新。不要仅为修改包名或导出命令就注销已安装工具。
+- `--version` 默认为 `latest`；uv/pnpm 也支持精确包版本。不要把 `npm install`、`pip install` 整段命令或其全局安装参数传给 clim。
+
+#### uv：注册 Python CLI 包
 
 先确保已有可用的 Python；`setup uv` 安装的是 uv 管理器，不是 Python。需要选择解释器时，使用 `clim setup uv --runtime /absolute/path/to/python3`。
 
@@ -98,7 +115,58 @@ clim install ruff
 "$HOME/cli/bin/ruff" --version
 ```
 
-#### pnpm：安装 Node.js CLI（Prettier）
+`graphifyy` 的发行包名与命令名不同。把实际命令 `graphify` 用作 ID，即可导出它：
+
+不要替换成 `pnpm install graphify`：npm 的 `graphify@1.0.0` 是随机图生成库，没有 `bin` 命令入口，不是 Python 的 `graphifyy` CLI [命令行工具]。依赖安装成功不会产生 `graphify` 可执行文件；修改 PATH 或添加全局安装参数不能解决包名不匹配。不要自动删除未知项目中的这个依赖。
+
+```sh
+clim setup uv
+clim register graphify --backend uv --package graphifyy
+clim list graphify
+clim install graphify --dry-run
+clim install graphify
+"$HOME/cli/bin/graphify" --help
+```
+
+若 `clim list graphify --json` 已显示后端 `uv`、包 `graphifyy` 和 `installation: null`，说明注册正确，但尚未安装。跳过上面的 setup/register 行，直接继续安装预览和实际安装。同一个 ID 不能重复注册；修改注册前先检查已有安装。
+
+#### 单工具运行时与安全安装诊断
+
+从 clim 0.2.0 起，`register --runtime /absolute/path` 为 uv 工具选择**已安装**的 Python，为 pnpm 工具选择 Node。它不会修改其他工具的默认运行时、安装运行时或静默换解释器重试。未指定时保持原有 setup/默认选择；binary 与 Bash 注册不接受此参数。添加可选 YAML `runtime` 字段前，先升级旧版 clim。
+
+例如 `graphifyy==0.9.134` 在 Python 3.15 下因依赖没有兼容 wheels [轮子包] 而失败；同样的仅轮子包安装在已有 Python 3.13 下成功。先检查下列路径在你的机器上存在，再将以下替代注册用于**新** ID：
+
+```sh
+clim register graphify --backend uv --package graphifyy \
+  --runtime /opt/homebrew/bin/python3.13
+```
+
+对于已注册 ID，编辑 `~/cli/tools.yaml` 中的现有条目，不要重复注册，也不要为一个工具修改所有 uv 工具的默认解释器：
+
+```yaml
+graphify:
+  backend: uv
+  version: latest
+  package: graphifyy
+  runtime: /opt/homebrew/bin/python3.13
+  commands:
+    graphify: graphify
+```
+
+将此条目保留在现有 `tools:` 映射内，并保留其他设置。执行 `clim install graphify --dry-run`，再执行 `clim install graphify` 和 `"$HOME/cli/bin/graphify" --help`。预览验证运行时，但不会执行包解析器的依赖安装。安装失败提供所选 Python 和固定安全类别：轮子包、Python 要求、依赖解析、下载或访问错误；未分类错误仍隐藏子进程 stdout/stderr [标准输出/错误]。不要通过关闭仅轮子包构建限制或暴露凭据来获得更多信息。
+
+pnpm 同样支持：`clim register qmd --backend pnpm --package @tobilu/qmd --runtime /absolute/path/to/node`。选择运行时不能保证所有包兼容；原生构建仍须精确、显式授权。
+
+若需要包提供的两个命令，用下面的替代行换掉上面的注册行；不要重复注册 `graphify`：
+
+```sh
+clim register graphify --backend uv --package graphifyy \
+  --command graphify --command graphify-mcp
+```
+
+若需要不同的公共命令名，另一种替代写法是 `--command my-graphify=graphify`：仍用 `install graphify` 选择注册项，运行时使用 `my-graphify`。除非同时提供 `--command graphify`，否则只导出该别名。Python 与包的兼容要求仍需满足；依赖需要源码构建时，uv 的 wheel-only [仅轮子包] 安装可能失败。注册成功不代表包兼容。
+
+#### pnpm：注册 npm CLI 包
 
 先确保已有可用的 Node；`setup pnpm` 不安装 Node。需要选择运行时时，使用 `clim setup pnpm --runtime /absolute/path/to/node`。
 
@@ -112,11 +180,28 @@ clim install prettier
 "$HOME/cli/bin/prettier" --version
 ```
 
+把 `npm install -g @tobilu/qmd` 改为 pnpm 后端的 clim 注册，使用包实际提供的 `qmd` 命令：
+
+```sh
+clim setup pnpm
+clim register qmd --backend pnpm --package @tobilu/qmd
+clim list qmd
+clim install qmd --dry-run
+clim install qmd
+"$HOME/cli/bin/qmd" --help
+```
+
+若要别名，用 `clim register qmd --backend pnpm --package @tobilu/qmd --command notes=qmd` 替换注册行。管理时仍用 ID `qmd`，运行时用 `notes`；两种公共命令都需要时，再加 `--command qmd`。npm scoped package [带作用域包名] 应写在 `--package`，不是 ID。clim 安装独立工具代次，不执行 npm/pnpm 全局安装，也不导入已有全局安装。
+
 uv 后端只接受无需源码构建的发行包；pnpm 默认禁用包安装脚本。其他包若需要构建，必须先审核再配置精确的 `allow_builds`，不能为绕过失败而扩大许可，也不会回退 npm。上述步骤是安装用法，不代表所有包或运行时组合都兼容。
 
-#### bash：安装提供 Shell 脚本的 CLI（Herdr）
+qmd 等包还需核对所选版本的 Node 要求和原生依赖。`register` 或 `--dry-run` 成功不证明依赖能安装。所需构建许可在对应工具的 YAML `allow_builds` 中编辑，限定精确依赖名和版本；没有 `register --allow-builds` 参数。见 [pnpm 构建许可](#pnpm-构建许可)。
+
+#### bash：声明安装文件并授权脚本
 
 `clim setup bash` 只检查系统 `/bin/bash`，不会安装另一个包管理器。使用 `inspect-script` 审核脚本及后续下载，再用 `--allow-script` 明确授权；注册自动计算摘要，无需复制填写。不要直接执行 `curl … | sh`。下文「Bash / curl 安装器」提供完整的 Herdr 实例及 Hermes 配置。
+
+`--allow-script` 只授权执行，**不声明也不查找可执行文件**。除精确的 Herdr 预设外，必须提供 `--command NAME=RELATIVE_PATH`。`declare at least one command` 表示缺少这项导出声明，不是已经查找安装包后发现没有命令。参见 [Antigravity](#antigravityid-与命令名不同)，了解注册 ID 与实际命令名不同的情况。
 
 #### binary：安装现成发行物
 
@@ -179,6 +264,13 @@ clim unregister ruff
 | `inspect-script <url>` | 下载脚本，输出内容和摘要供审核，不执行 |
 
 `install/update` 必须指定一个 ID 或 `--all`，不能同时指定。批量失败继续报告其他工具，任一失败时总体返回非零。安装预览的 `planned` 不是安装成功或运行兼容性的保证。
+
+#### 批量安装与并发
+
+- `clim install --all` 使用 **uv、pnpm、Bash 和 binary 共用的最多 10 个并发任务**准备工具，不按后端分组串行执行，也不是每种后端各 10 个。解析、下载、后端安装与代次验证可以重叠进行。它会主动安装/重装工具；若要跳过已验证且未变的安装，用 `update --all`。
+- `clim update --all` 和裸 `clim setup` 的工具安装阶段共用这个有上限的任务池。单项失败会记录并继续处理其他项，总体返回非零。全局初始化/锁/恢复失败可能在任务启动前终止命令。
+- 只有一个协调者串行激活已完成的代次，保护共享事务日志、公共入口和安装索引。完成与激活顺序可能不同于 ID 顺序，但返回结果仍按 ID 排序。单个工具只用一个任务，空批次不启动任务。
+- 裸 `setup` 先用最多两个任务准备 uv/pnpm 管理器，串行发布管理器状态，再启动工具任务池；两个阶段不重叠。工具并发上限固定为 10，没有 `--jobs` / `--parallel` 参数，包管理器内部任务不计入此上限。不要对同一 root 同时启动多个 clim 修改命令：变更锁仍会拒绝重叠命令。
 
 有待恢复的管理器发布或安装事务时，安装预览会报错，不修复或改写状态；可先用 `status --verify` 查看，再由下一次真实操作尝试恢复。
 
@@ -275,6 +367,8 @@ tools:
 - bash：值相对于整个新代目录，例如 `home/.local/bin/hermes`；最终目标仍须在该代内。
 
 修改配置不会立即安装或切换版本，先运行 `install <id> --dry-run` 再执行安装。每个工具只有一个后端，失败时不会自动切换来源。
+
+#### pnpm 构建许可
 
 pnpm 的构建许可示例为 `allow_builds: [{package: "example-plugin", version: "1.2.3"}]`。仅在审核包及精确版本后填写，不要为消除安装错误而扩大许可。即使存在许可，也先禁用所有脚本安装并核对计划摘要，再对固定依赖图执行授权构建；构建前后复核锁文件。
 
@@ -416,6 +510,38 @@ clim list herdr
 
 Bash 安装记录显示 `script-<摘要前缀>`，应用实际版本应使用工具的 `--version` 查看。`clim update herdr` 在摘要和配置未变且安装校验通过时报告 `up-to-date`，不执行安装器；若只想重新运行同一已授权脚本以获取应用更新，使用 `clim install herdr`。不要让 `herdr update` 绕过 clim 修改受管文件；脚本摘要变化时先重新审核并更新 `tools.yaml`。启动包装器保留私有 HOME 和受限 PATH，不会自动继承现有用户配置或发现所有外部 CLI。
 
+### Antigravity：ID 与命令名不同
+
+已检查的 `https://antigravity.google/cli/install.sh` 默认把命令 `agy` 安装到 `$HOME/.local/bin/agy`。clim 提供的私有 HOME 位于 `<generation>/home`，因此应声明 **`home/.local/bin/agy`**，不是 `antigravity`、`payload/bin/agy`，也不是你的真实 `$HOME/.local/bin/agy`。
+
+```sh
+clim setup bash
+clim inspect-script https://antigravity.google/cli/install.sh --json
+```
+
+先审核返回的脚本、摘要和后续下载，再使用下面的注册。要固定刚审核的确切脚本，可额外传入其真实 `--sha256`；否则自动摘要固定的是注册时再次下载的内容。
+
+```sh
+clim register antigravity --backend bash \
+  --url https://antigravity.google/cli/install.sh \
+  --command agy=home/.local/bin/agy --allow-script
+clim list antigravity
+clim install antigravity --dry-run
+clim install antigravity
+"$HOME/cli/bin/agy" --version
+```
+
+用 `install/update/list antigravity` 管理注册项，运行公共命令时用 `agy`。若想导出 `antigravity`，用 `--command antigravity=home/.local/bin/agy` 替换命令参数。注册与路径映射已在独立 root 验证，但**未执行上游安装器**，完整兼容性未验证。工具自行更新修改受管命令后，可能导致 clim 后续完整性校验失败；应通过 clim 重装，而不是绕过校验。
+
+其他 Bash 安装器需根据实际接口确定路径，不要直接复制此映射：
+
+| 安装器目标 | 相对于代次的命令目标 | 所需配置 |
+| --- | --- | --- |
+| `$HOME/.local/bin/tool` | `tool=home/.local/bin/tool` | 安装器必须遵守提供的 HOME |
+| `{prefix}/bin/tool` | `tool=payload/bin/tool` | 用安装器支持的目录参数或环境变量选择 `{prefix}/bin` |
+
+`{prefix}` 是脚本参数/环境变量的模板，不是命令目标中的字面路径前缀。若安装器支持 `--dir`，可分别传入 `--script-arg=--dir --script-arg='{prefix}/bin'`；若文档提供环境变量，可用 `--script-env='APP_INSTALL_DIR={prefix}/bin'`。这些写法取决于具体接口，不是通用安装器参数。忽略上述设置、要求交互或安装到代次之外的脚本可能不兼容；不要为了让受管目标检查通过而把它指向真实 HOME。
+
 ### Hermes：安装器参数与 YAML 示例
 
 ```sh
@@ -479,6 +605,8 @@ tools:
 | 现象 | 处理方式 |
 | --- | --- |
 | `initialize with clim setup or clim setup binary first` | 在同一个 `--root` 下执行 `setup` 或 `setup binary`；配置不从当前工作目录自动加载 |
+| Bash 注册报 `declare at least one command` | 提供 `--command NAME=GENERATION_RELATIVE_PATH`；`--allow-script` 是信任授权，不是自动查找命令 |
+| uv/pnpm 包名与命令名不同 | `--package` 填发行包名，ID/`--command` 填实际命令；如 `graphify` + `graphifyy`、`qmd` + `@tobilu/qmd` |
 | 工具已安装但命令找不到 | 检查对应 root 的 `bin` 是否在 PATH，运行 `status --verify`；不要手工复制整个语言环境到 bin |
 | 环境版本不支持，或摘要变了 | 提供支持的程序路径并重新 `setup`；不要直接修改 `environments.yaml` 绕过检查 |
 | 工具已注册、命令冲突或用户替换入口 | 编辑现有注册或选择唯一命令别名；检查冲突文件的来源，不要强制覆盖 |

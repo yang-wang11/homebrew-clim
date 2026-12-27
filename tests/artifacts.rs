@@ -54,6 +54,7 @@ impl Transport for Fixture {
 }
 fn tool(source: Source) -> Tool {
     Tool {
+        runtime: None,
         backend: Backend::Binary,
         version: "latest".into(),
         package: None,

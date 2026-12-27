@@ -264,6 +264,35 @@ impl Environments {
         refreshed.verify(backend)?;
         Ok(refreshed)
     }
+    pub fn get_with_runtime(&self, backend: Backend, path: Option<&Path>) -> Result<Environment> {
+        let Some(path) = path else {
+            return self.get(backend);
+        };
+        let (selected, manager_kind, runtime_kind) = match backend {
+            Backend::Uv => (&self.uv, "uv", "python"),
+            Backend::Pnpm => (&self.pnpm, "pnpm", "node"),
+            _ => bail!("runtime override requires uv or pnpm"),
+        };
+        let runtime = Identity::capture(runtime_kind, path, None, false)?;
+        let manager = if let Some(environment) = selected {
+            environment.validate_kinds(backend)?;
+            &environment.manager
+        } else {
+            self.managers
+                .get(manager_kind)
+                .context("environment is not configured; run setup first")?
+        };
+        ensure!(
+            manager.kind == manager_kind,
+            "manager does not match backend"
+        );
+        let environment = Environment {
+            manager: manager.refresh(Some(&runtime))?,
+            runtime,
+        };
+        environment.verify(backend)?;
+        Ok(environment)
+    }
     pub(crate) fn setup_runtime(&self, backend: Backend) -> Result<Identity> {
         let (selected, kind, command) = match backend {
             Backend::Uv => (&self.uv, "python", "python3"),
@@ -412,6 +441,7 @@ pub fn setup_manifest(
     for kind in [runtime_kind, manager_kind] {
         if let Some(program) = manifest.programs.get(kind) {
             let tool = crate::config::Tool {
+                runtime: None,
                 backend: Backend::Binary,
                 version: "latest".into(),
                 package: None,

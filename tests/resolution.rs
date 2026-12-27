@@ -30,6 +30,7 @@ fn registry(url: &str, json: serde_json::Value, enforce_limit: bool) -> Registry
 }
 fn package(backend: Backend, name: &str, version: &str) -> Tool {
     Tool {
+        runtime: None,
         backend,
         version: version.into(),
         package: Some(name.into()),

@@ -84,7 +84,24 @@ Run these examples separately; you do not need every backend. `register` writes 
 
 uv/pnpm default both package and command to ID. Use `--package` / `--command` only for different package names, scoped packages or export aliases. binary/bash still require explicit command targets, except the exact official Herdr script URL supplies installation variables and command paths. Arbitrary archive and installer paths are not guessed. With `--url`, omitting `--sha256` downloads and hashes the content, then stores the digest in strict YAML. Later installations verify it and never automatically accept changed content. Existing digest arguments remain supported; supplying one keeps registration offline. `register --dry-run` shows defaults and the digest without saving configuration; automatic hashing requires network access. The calculated digest pins the first download, not publisher identity. `--metadata` / `--repo` resolution is unchanged.
 
-#### uv: install a Python CLI (Ruff)
+#### Registration: ID, package and exported commands
+
+Choose these three names independently:
+
+| Field | Meaning | Example |
+| --- | --- | --- |
+| Positional `<id>` | Key in `tools.yaml`; use it with `install`, `update` and `list` | `graphify` |
+| `--package` | Registry distribution to install; defaults to ID for uv/pnpm | `graphifyy` or `@tobilu/qmd` |
+| `--command NAME=TARGET` | Public command in `<root>/bin` and the package command or installed file it launches | `graphify=graphify` or `agy=home/.local/bin/agy` |
+
+- uv/pnpm: `TARGET` is the package's actual executable name, not a filesystem path. If no `--command` is supplied, clim exports `ID=ID`; `--package` alone does not discover or change that command name. Check the package's documented commands, Python console entry points or npm `bin` metadata.
+- Bash: `TARGET` is a file path relative to the installation generation. It must stay inside that generation. Do not use an absolute path, `~/cli/bin`, or a shell command string.
+- Supplying any `--command` replaces the default export set. Repeat it for every command you want, including the original command if you also need it. Export names must be unique across registrations; `clim` is reserved. `--command NAME` is shorthand for `NAME=NAME`, not executable discovery.
+- `register` requires initialized configuration, but does not require the package to be installed. Use `clim setup binary` for initialization without manager downloads, or prepare the selected backend as below. Registration does not check that the declared executable exists; installation does. It does not add `<root>/bin` to PATH; a same-named command elsewhere on PATH is not proof that clim installed it.
+- Register a new ID once. For an existing ID, inspect `clim list <id>`, edit that entry in `tools.yaml` while preserving other entries, then preview and install/update. Do not unregister an installed tool just to change its package or exports.
+- `--version` defaults to `latest`; uv/pnpm also accept an exact package version. Do not pass an `npm install` or `pip install` command string, or their global-install flags, to clim.
+
+#### uv: register Python CLI packages
 
 Have a working Python first. `setup uv` installs the uv manager, not Python. To select an interpreter, use `clim setup uv --runtime /absolute/path/to/python3`.
 
@@ -98,7 +115,58 @@ clim install ruff
 "$HOME/cli/bin/ruff" --version
 ```
 
-#### pnpm: install a Node.js CLI (Prettier)
+For `graphifyy`, the distribution name differs from the command. Export `graphify` by using it as the ID:
+
+Do not substitute `pnpm install graphify`: npm's `graphify@1.0.0` is a random-graph library with no `bin` command entry, not the Python CLI distributed as `graphifyy`. A successful dependency installation therefore provides no `graphify` executable; changing PATH or adding a global flag does not fix the package mismatch. Do not automatically remove that dependency from an unknown project.
+
+```sh
+clim setup uv
+clim register graphify --backend uv --package graphifyy
+clim list graphify
+clim install graphify --dry-run
+clim install graphify
+"$HOME/cli/bin/graphify" --help
+```
+
+If `clim list graphify --json` already shows backend `uv`, package `graphifyy` and `installation: null`, registration is correct but installation has not happened. Skip the setup/register lines above and continue with the installation preview and actual install. Registering the same ID again is an error; inspect any existing installation before changing its registration.
+
+#### Per-tool runtime and safe installation diagnostics
+
+From clim 0.2.0, `register --runtime /absolute/path` selects an **existing** Python for an uv tool or Node for a pnpm tool. It does not change other tools' defaults, install runtimes or silently retry with a different interpreter. Without this option, existing setup/default selection is unchanged. Binary and Bash registrations reject it. Upgrade older clim before adding the optional YAML `runtime` field.
+
+For example, Graphify's `graphifyy==0.9.134` failed under Python 3.15 because its dependencies had no compatible wheels; the same wheel-only installation succeeded with an existing Python 3.13. Check that the path below exists on your machine, then use this alternative registration for a **new** ID:
+
+```sh
+clim register graphify --backend uv --package graphifyy \
+  --runtime /opt/homebrew/bin/python3.13
+```
+
+For an already registered ID, edit its existing entry in `~/cli/tools.yaml` instead of registering it again or changing the uv backend's default for every tool:
+
+```yaml
+graphify:
+  backend: uv
+  version: latest
+  package: graphifyy
+  runtime: /opt/homebrew/bin/python3.13
+  commands:
+    graphify: graphify
+```
+
+Keep this entry under the existing `tools:` mapping and preserve other settings. Run `clim install graphify --dry-run`, then `clim install graphify` and `"$HOME/cli/bin/graphify" --help`. A preview validates the runtime but does not run the package resolver's dependency installation. Installation failures report the selected Python and a fixed safe category (wheels, Python requirement, dependency resolution, download or access); unclassified errors still hide child stdout/stderr. Do not disable wheel-only builds or expose credentials to get more detail.
+
+The same option applies to pnpm: `clim register qmd --backend pnpm --package @tobilu/qmd --runtime /absolute/path/to/node`. It cannot make an incompatible package compatible; native build grants remain exact and explicit.
+
+If you need both provided commands, replace the registration line above with this alternative; do not register `graphify` twice:
+
+```sh
+clim register graphify --backend uv --package graphifyy \
+  --command graphify --command graphify-mcp
+```
+
+To use a different public name, another alternative is `--command my-graphify=graphify`: `install graphify` still selects the registration, while `my-graphify` launches the tool. Only that alias is exported unless you also supply `--command graphify`. Python/package requirements still apply; uv's wheel-only installation may fail for a dependency requiring a source build. Registration success is not proof of package compatibility.
+
+#### pnpm: register npm CLI packages
 
 Have a working Node first; `setup pnpm` does not install Node. To select a runtime, use `clim setup pnpm --runtime /absolute/path/to/node`.
 
@@ -112,11 +180,28 @@ clim install prettier
 "$HOME/cli/bin/prettier" --version
 ```
 
+Convert `npm install -g @tobilu/qmd` into a pnpm-backed clim registration, using the package's actual `qmd` executable:
+
+```sh
+clim setup pnpm
+clim register qmd --backend pnpm --package @tobilu/qmd
+clim list qmd
+clim install qmd --dry-run
+clim install qmd
+"$HOME/cli/bin/qmd" --help
+```
+
+For an alias, replace the registration line with `clim register qmd --backend pnpm --package @tobilu/qmd --command notes=qmd`. You still manage ID `qmd`, but invoke `notes`; add `--command qmd` too if both public commands are needed. Scoped npm package names belong in `--package`, not the ID. clim installs isolated tool generations, not an npm/pnpm global installation, and does not import an existing global installation.
+
 The uv backend accepts only distributions that need no source build; pnpm disables package installation scripts by default. Review any required builds before granting exact `allow_builds` permissions. Do not widen permissions merely to bypass failures; clim never falls back to npm. These steps describe installation, not compatibility with every package or runtime combination.
 
-#### bash: install a CLI distributed as a shell script (Herdr)
+For qmd and other packages, check the selected release's Node requirement and native dependencies. A successful `register` or `--dry-run` does not prove those dependencies will install. Required build permissions are edited under that tool's YAML `allow_builds`, with exact dependency names and versions; there is no `register --allow-builds` option. See [pnpm build permissions](#pnpm-build-permissions).
+
+#### bash: declare the installed file and authorize the script
 
 `clim setup bash` checks system `/bin/bash`; it does not install another package manager. Review the script and its child downloads with `inspect-script`, then explicitly authorize with `--allow-script`. Registration calculates the digest automatically; no copying is needed. Do not execute `curl … | sh` directly. The “Bash / curl installers” section below contains a complete Herdr example and Hermes configuration.
+
+`--allow-script` authorizes execution; it does **not** declare or discover an executable. Except for the exact Herdr preset, you must supply `--command NAME=RELATIVE_PATH`. `declare at least one command` means that this export declaration is missing, not that an installed package was searched and found empty. See [Antigravity](#antigravity-id-and-command-name-differ) for an installer whose command name differs from its registration ID.
 
 #### binary: install an existing release artifact
 
@@ -179,6 +264,13 @@ clim unregister ruff
 | `inspect-script <url>` | Download and show a script and digest for review, without execution |
 
 `install/update` require either one ID or `--all`, never both. Batch failures do not stop other tools from being reported; any failure makes the overall exit status nonzero. A `planned` installation preview is not proof of installation success or runtime compatibility.
+
+#### Batch installation and concurrency
+
+- `clim install --all` prepares tools **concurrently, with at most 10 workers shared by uv, pnpm, Bash and binary**. Backends are not processed in serial groups, and the limit is ten overall, not ten per backend. Resolution, downloading, backend installation and generation verification can overlap. It explicitly installs/reinstalls tools; use `update --all` to skip verified unchanged installations.
+- `clim update --all` and the tool-installation phase of bare `clim setup` use the same bounded worker pool. A per-tool failure is recorded and other tools continue; the overall command returns nonzero. Global initialization/lock/recovery failures can stop the command before workers start.
+- One coordinator activates completed generations serially, preserving the shared journal, public links and installation index. Completion and activation order may differ from ID order; the returned results remain sorted by ID. A single tool uses one worker; an empty batch uses none.
+- Bare `setup` first prepares the fixed uv/pnpm manager pair with at most two workers and publishes their state serially, then starts the tool pool. These phases do not overlap. The tool limit is fixed at 10, with no `--jobs` / `--parallel` flag; package-manager internal workers are not counted by this limit. Do not start multiple clim mutations against the same root: the mutation lock still rejects overlapping commands.
 
 Installation previews report pending manager-publication or installation transactions without repairing or rewriting state. Inspect with `status --verify`; the next real mutation attempts recovery.
 
@@ -275,6 +367,8 @@ Command mappings depend on the backend:
 - bash: paths are relative to the entire new generation, such as `home/.local/bin/hermes`; the final target must remain inside that generation.
 
 Editing configuration does not install or switch versions immediately. Run `install <id> --dry-run` before installing. A tool has exactly one backend; failure does not trigger a silent source switch.
+
+#### pnpm build permissions
 
 Example pnpm build permission: `allow_builds: [{package: "example-plugin", version: "1.2.3"}]`. Authorize only reviewed packages and exact versions, not merely to silence installation failures. Even with permission, installation first disables all scripts and verifies planned integrity, then performs authorized builds against the fixed dependency graph, checking the lockfile before and after.
 
@@ -416,6 +510,38 @@ The exact URL `https://herdr.dev/install.sh` defaults to `HERDR_INSTALL_DIR={pre
 
 Bash receipts show `script-<digest-prefix>`; use the tool's `--version` for its actual application version. `clim update herdr` reports `up-to-date` without executing the installer when its digest and configuration match a verified installation. Use `clim install herdr` to explicitly rerun the same authorized script for application updates. Do not let `herdr update` change managed files outside clim. Review changed scripts before updating their digest in `tools.yaml`. The launcher retains a private HOME and restricted PATH; existing user configuration and all external CLIs are not inherited automatically.
 
+### Antigravity: ID and command name differ
+
+The inspected `https://antigravity.google/cli/install.sh` installs command `agy` to `$HOME/.local/bin/agy` by default. clim supplies a private HOME at `<generation>/home`, so the declared target is **`home/.local/bin/agy`**, not `antigravity`, `payload/bin/agy`, or your real `$HOME/.local/bin/agy`.
+
+```sh
+clim setup bash
+clim inspect-script https://antigravity.google/cli/install.sh --json
+```
+
+Review the returned script, digest and child downloads before using the following registration. For the exact inspected script, additionally supply its actual `--sha256`; automatic hashing otherwise pins the content fetched during registration.
+
+```sh
+clim register antigravity --backend bash \
+  --url https://antigravity.google/cli/install.sh \
+  --command agy=home/.local/bin/agy --allow-script
+clim list antigravity
+clim install antigravity --dry-run
+clim install antigravity
+"$HOME/cli/bin/agy" --version
+```
+
+Manage this registration with `install/update/list antigravity`; invoke its public command as `agy`. To export `antigravity` instead, replace the command argument with `--command antigravity=home/.local/bin/agy`. The registration/path mapping was verified in an isolated root, but the upstream installer was **not executed** and full compatibility is unverified. Self-updates that modify the installed command can fail clim's later integrity checks; reinstall through clim rather than bypass those checks.
+
+For another Bash installer, derive the path from its actual interface rather than copying this mapping:
+
+| Installer destination | Generation-relative command target | Configuration needed |
+| --- | --- | --- |
+| `$HOME/.local/bin/tool` | `tool=home/.local/bin/tool` | Installer must honor the supplied HOME |
+| `{prefix}/bin/tool` | `tool=payload/bin/tool` | Use the installer's supported directory argument or environment variable to select `{prefix}/bin` |
+
+`{prefix}` is a template for script arguments/environment, not a literal prefix to put in a command target. For a supported `--dir` argument, pass separate literal values such as `--script-arg=--dir --script-arg='{prefix}/bin'`; for a documented environment variable, use `--script-env='APP_INSTALL_DIR={prefix}/bin'`. These are interface-dependent examples, not universal installer flags. Installers that ignore these settings, require interactivity or install outside the generation may be incompatible. Never redirect them to your real HOME just to make a managed target pass.
+
 ### Hermes: installer arguments and YAML example
 
 ```sh
@@ -479,6 +605,8 @@ tools:
 | Symptom | Action |
 | --- | --- |
 | `initialize with clim setup or clim setup binary first` | Run `setup` or `setup binary` with the same `--root`; configuration is not automatically loaded from the working directory |
+| `declare at least one command` during Bash registration | Supply `--command NAME=GENERATION_RELATIVE_PATH`; `--allow-script` is trust authorization, not executable discovery |
+| uv/pnpm package name differs from executable | Set `--package` to the distribution name and ID/`--command` to the actual executable; e.g. `graphify` + `graphifyy`, `qmd` + `@tobilu/qmd` |
 | Installed command not found | Put that root's `bin` on PATH and run `status --verify`; do not copy entire language environments into bin |
 | Unsupported environment or changed digest | Choose supported program paths and rerun `setup`; do not edit `environments.yaml` to bypass checks |
 | Existing registration, command conflict, or replaced entry | Edit the registration or choose a unique command alias; inspect ownership rather than force overwriting |
