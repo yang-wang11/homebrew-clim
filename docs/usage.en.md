@@ -166,6 +166,34 @@ clim register graphify --backend uv --package graphifyy \
 
 To use a different public name, another alternative is `--command my-graphify=graphify`: `install graphify` still selects the registration, while `my-graphify` launches the tool. Only that alias is exported unless you also supply `--command graphify`. Python/package requirements still apply; uv's wheel-only installation may fail for a dependency requiring a source build. Registration success is not proof of package compatibility.
 
+#### Automatic compatible runtime policy
+
+The updated 0.2.0 release includes this opt-in feature; upgrade the earlier 0.2.0 installation using Homebrew `revision 1`. Fixed `runtime` strings never switch automatically; omission retains existing defaults. For a **new** uv or pnpm registration, choose one alternative:
+
+```sh
+clim register ruff --backend uv --runtime-policy latest-compatible
+clim register prettier --backend pnpm --runtime-policy latest-compatible
+```
+
+`--runtime-policy` and `--runtime` are mutually exclusive. For existing IDs, edit only their `runtime` field in `tools.yaml`:
+
+```yaml
+runtime:
+  policy: latest-compatible
+  # Optional: restrict selection to these existing absolute paths.
+  candidates:
+    - /opt/homebrew/bin/python3.15
+    - /opt/homebrew/bin/python3.13
+```
+
+For pnpm, supply Node paths instead. Omit `candidates` to discover the current/configured runtime and versioned Python/Node entries in bounded PATH directories. Discovery is limited to 32 probes and retains at most eight distinct candidates, newest numeric release first; final releases precede prereleases of the same release. It is not an exhaustive scan of all runtime installations. Explicit inventories must contain 1–32 paths; unavailable candidates are skipped, not downloaded.
+
+Installation resolves the target package version once, freezes runtime identities, and tries fresh isolated generations with a shared five-minute installer budget. Only an initial uv Python/wheel or pnpm Node-engine incompatibility permits another candidate. Network, access, unknown, integrity, export and authorized-build failures stop that tool immediately. Build permissions stay unchanged. The ten shared tool workers and serial activation remain in force.
+
+`install`, `update --all` and setup's tool phase use this policy. `update <id>` still skips missing or pinned tools. Every applicable update reassesses newer candidates, even for the same package version; verified matching installations can be reused after newer candidates fail compatibility. New package versions are rechecked. Only successful installation/export verification activates the new receipt; failure preserves the old installation. Rollback uses its retained runtime identity, not today's preferred version. Installation checks do not prove all third-party command behavior.
+
+**`tools.yaml` keeps the policy and is not rewritten with runtime paths.** Receipts record actual paths, versions and identities. Upgrading clim itself does not upgrade installed tools. Previews report candidate runtimes with `runtime_compatibility: untested` and do not install dependencies. Older clim cannot read the new policy mapping; revert it to a fixed path or omit the field before downgrading.
+
 #### pnpm: register npm CLI packages
 
 Have a working Node first; `setup pnpm` does not install Node. To select a runtime, use `clim setup pnpm --runtime /absolute/path/to/node`.
@@ -237,6 +265,8 @@ Use these commands as needed, not as one sequential script. Rollback requires an
 
 ```sh
 clim install --all --dry-run --json
+clim install --list
+clim install --list ruff --json
 clim update --all
 clim list
 clim list ruff
@@ -254,6 +284,7 @@ clim unregister ruff
 | `register <id> ...` | Register without installing; uv/pnpm default package and command to ID, binary/bash need command targets |
 | `install <id> / --all` | Prepare a new generation and activate after verification; also supports reinstallation |
 | `install <id> / --all --dry-run` | Resolve and report installed/target versions without installing or persistent writes |
+| `install --list [id]` | Read-only table of registrations, installation status/version and recorded runtime; `--json` for structured rows |
 | `update --all` | Process every registration, installing missing tools and applying configuration including fixed versions; verified unchanged installations are not reinstalled |
 | `update <id>` | Update an installed single tool configured with `latest`; otherwise report `not-installed` / `pinned` |
 | `list [id]` | Without ID show an overview; with ID show registration, source and the full receipt |
@@ -263,7 +294,7 @@ clim unregister ruff
 | `unregister <id>` | Remove registration; uninstall first if currently installed |
 | `inspect-script <url>` | Download and show a script and digest for review, without execution |
 
-`install/update` require either one ID or `--all`, never both. Batch failures do not stop other tools from being reported; any failure makes the overall exit status nonzero. A `planned` installation preview is not proof of installation success or runtime compatibility.
+Installation/update actions require either one ID or `--all`, never both. The separate `install --list [id]` mode accepts an optional filter, rejects `--all`, and works before initialization. It reports recorded facts without acquiring a mutation lock, recovering journals, probing runtimes or contacting registries; use `status --verify` for integrity checks. Batch failures do not stop other tools from being reported; any failure makes the overall exit status nonzero. A `planned` installation preview is not proof of installation success or runtime compatibility.
 
 #### Batch installation and concurrency
 
@@ -284,7 +315,7 @@ To pin a version, edit the tool's `version` in `tools.yaml` to a quoted exact ve
 | --- | --- |
 | `--root <path>` | Management directory; defaults to `$HOME/cli`, not the current working directory |
 | `--dry-run` | Preview without persistent writes or executing installation artifacts; may read network metadata |
-| `--json` | Compact JSON for automation; normal output is also JSON, with indentation |
+| `--json` | Compact JSON for automation; normal output is indented JSON, except the `install --list` table |
 
 ```sh
 # Keep testing separate from ~/cli; pass the same --root to subsequent commands.

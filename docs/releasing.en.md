@@ -6,6 +6,15 @@ Release flow: **source version → Git tag / GitHub Release → tap Formula → 
 
 The public repository is **`yang-wang11/homebrew-clim`**, containing both source and `Formula/clim.rb`; its Homebrew tap name remains **`yang-wang11/clim`**. The first stable release is [0.2.0](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0). The examples below use that release; future releases need their own version, tag and actual digest. There is no automated release workflow or prebuilt bottle publication.
 
+### Explicit 0.2.0 replacement
+
+The owner approved replacing the earlier `v0.2.0` Release/tag with the unified
+runtime-policy and install-listing source. The old tag and Release metadata are
+backed up; Git commits and user data are retained. This is a one-time exception
+to the immutable-tag rule below. The replacement Formula uses its actual archive
+digest and `revision 1` so Homebrew distinguishes it from the original `0.2.0`.
+Future source changes require a new version; do not reuse this exception.
+
 ## 1. Publish the source version
 
 1. Update the version in `Cargo.toml` and clim's own entry in `Cargo.lock`; record the changes.

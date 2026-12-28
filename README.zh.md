@@ -36,7 +36,8 @@ export PATH="$HOME/cli/bin:$HOME/.local/bin:$PATH"
 流程：**注册 → 预览 → 安装 → 检查版本**。`register` 不安装，同一 ID 只注册一次；`setup` 安装全部注册项，`install <id>` 可单独安装。uv/pnpm 的包名和命令名默认取 ID；需要别名时才提供 `--package` / `--command`。
 
 详见[注册说明](docs/usage.md#注册区分-id包名和导出命令)：作用域包 `@tobilu/qmd`、包名与命令名不同的 `graphifyy` / `graphify`，以及 Bash 命令目标 `agy`。`--allow-script` 只是信任授权，不会创建命令入口；通用 Bash 安装器还须声明 `--command`。
-uv/pnpm 工具可用 `register --runtime /absolute/path` 独立选择已安装的 Python/Node；已有 ID 使用 YAML `runtime` 字段。不会自动下载或切换运行时。参见 [Graphify 与安全诊断](docs/usage.md#单工具运行时与安全安装诊断)。
+uv/pnpm 工具可用 `register --runtime /absolute/path` 独立选择已安装的 Python/Node；已有 ID 使用 YAML `runtime` 字段。固定路径不会回退，也不会自动下载运行时。参见 [Graphify 与安全诊断](docs/usage.md#单工具运行时与安全安装诊断)。
+**0.2.0 功能：**用 `register --runtime-policy latest-compatible` 明确启用工具更新时重新选择已有兼容 Python/Node；配置保留策略，安装记录保存实际运行时。`clim install --list [id]` 只读显示注册项、安装状态和版本，自动化可加 `--json`。见[自动兼容运行时策略](docs/usage.md#自动兼容运行时策略)。
 `install --all`、`update --all` 和 setup 的工具阶段由 **uv、pnpm、Bash 和 binary 共用最多 10 个并发任务**，不是每种后端各 10 个；激活和共享状态发布仍串行。详见[批量并发](docs/usage.md#批量安装与并发)。
 
 ### bash：Herdr
@@ -84,6 +85,8 @@ clim install ruff
 本地代码修改不会自动更新 Homebrew 安装。开发时直接构建并运行 `./target/release/clim`；推送到 `main` 后，已有 HEAD 安装可用 `brew upgrade --fetch-HEAD yang-wang11/clim/clim` 更新。
 
 正式发布链路：**修改代码并通过检查 → 更新版本并提交推送到 `homebrew-clim` → 发布版本 tag 和 GitHub Release → 更新并推送本仓库的 Formula（版本、tag 归档 URL、真实 SHA-256）→ 用户运行 `brew update` 和 `brew upgrade yang-wang11/clim/clim`**。源码和 tap 共用一个仓库，不需要第二个仓库或复制 Formula。只推送代码或创建 Release 不会自动更新稳定版 Homebrew；当前没有自动发布工作流。详见[发布指南](docs/releasing.md)。
+
+仓库所有者明确批准替换旧 `v0.2.0`；更新后的 Formula 用 `revision 1` 区分旧安装并提供 Homebrew 升级。Git 历史和用户数据保留；后续发布必须使用新的版本 tag。
 
 日常查看用 `clim list`，单项详情用 `clim list ruff`，完整性诊断用 `clim status --verify`。已移除 `init`、`check`、`info`、`doctor`：初始化用 `setup`（不下载管理器用 `setup binary`），安装预览用 `install --dry-run`。
 

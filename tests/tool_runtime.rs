@@ -248,7 +248,7 @@ fn failed_override_install_preserves_receipt_pointer_exports_and_index() {
     let pointer = fs::read_link(layout.path("tools/demo/current")).unwrap();
     let export = fs::read_link(layout.path("bin/demo")).unwrap();
     let index = fs::read(layout.path("installed.yaml")).unwrap();
-    config.tools.get_mut("demo").unwrap().runtime = Some(incompatible);
+    config.tools.get_mut("demo").unwrap().runtime = Some(incompatible.into());
     write_yaml(&layout.path("tools.yaml"), &config).unwrap();
     let plan = lifecycle::make_plan(&layout, &config, "demo", &Metadata).unwrap();
     let error = lifecycle::prepare(&layout, &plan, &Metadata).unwrap_err();

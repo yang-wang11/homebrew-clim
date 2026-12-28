@@ -1,5 +1,6 @@
 use crate::{
     config::{Backend, Config, Format, Source, Tool},
+    lifecycle::verify_command_links,
     storage::{Layout, write_yaml},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -50,7 +51,7 @@ pub enum Command {
         bootstrap: Option<PathBuf>,
     },
     /// Install tools, or preview their target versions with --dry-run.
-    Install(Targets),
+    Install(InstallTargets),
     /// Update installed latest tools; --all also installs missing and applies fixed versions.
     Update(Targets),
     Rollback {
@@ -76,6 +77,14 @@ pub struct Targets {
     pub all: bool,
 }
 #[derive(Debug, Args)]
+pub struct InstallTargets {
+    #[command(flatten)]
+    pub targets: Targets,
+    /// Display registered tools and installed versions without installing or probing.
+    #[arg(long, conflicts_with = "all")]
+    pub list: bool,
+}
+#[derive(Debug, Args)]
 pub struct Register {
     pub id: String,
     #[arg(long, value_enum)]
@@ -86,6 +95,9 @@ pub struct Register {
     /// Existing Python/Node path for this uv/pnpm tool only; no runtime download or fallback.
     #[arg(long)]
     pub runtime: Option<PathBuf>,
+    /// Select the newest compatible existing runtime; opt-in only, no downloads.
+    #[arg(long, value_enum, conflicts_with = "runtime")]
+    pub runtime_policy: Option<crate::config::RuntimeStrategy>,
     #[arg(long, default_value = "latest")]
     pub version: String,
     /// Export NAME or NAME=PAYLOAD_PATH/ORIGINAL_COMMAND. Repeat for multiple commands.
@@ -201,7 +213,14 @@ impl Register {
             "script options require bash backend"
         );
         let tool = Tool {
-            runtime: self.runtime.clone(),
+            runtime: self.runtime.clone().map(Into::into).or_else(|| {
+                self.runtime_policy.map(|policy| {
+                    crate::config::RuntimeSelection::Policy(crate::config::RuntimePolicy {
+                        policy,
+                        candidates: None,
+                    })
+                })
+            }),
             backend: self.backend,
             version: self.version.clone(),
             package: self
@@ -325,6 +344,13 @@ pub fn run(cli: &Cli) -> Result<Value> {
             status["issues"] = json!(issues);
         }
         return Ok(status);
+    }
+    if let Command::Install(InstallTargets {
+        list: true,
+        targets,
+    }) = &cli.command
+    {
+        return crate::listing::installed(&layout, targets.id.as_deref());
     }
     let mutating = !matches!(
         cli.command,
@@ -455,9 +481,8 @@ pub fn run(cli: &Cli) -> Result<Value> {
                 )
             }
         }
-        Command::Install(targets) | Command::Update(targets) => {
-            batch(cli, &layout, &config, targets)
-        }
+        Command::Install(targets) => batch(cli, &layout, &config, &targets.targets),
+        Command::Update(targets) => batch(cli, &layout, &config, targets),
         Command::Uninstall { id } => {
             crate::config::validate_name(id)?;
             ensure!(
@@ -621,7 +646,7 @@ fn batch_with_transport(
                 PreparedTool::Install(receipt) => {
                     crate::lifecycle::recover(layout)?;
                     crate::lifecycle::assert_config(layout, &receipt.config_digest)?;
-                    let value = json!({"id":receipt.id,"status":"installed","version":receipt.installed_version,"generation":receipt.generation});
+                    let value = json!({"id":receipt.id,"status":"installed","version":receipt.installed_version,"generation":receipt.generation,"runtime":receipt.environment.as_ref().map(|e|&e.runtime)});
                     crate::lifecycle::activate(layout, *receipt)?;
                     Ok(value)
                 }
@@ -715,7 +740,7 @@ impl BatchPreparation<'_> {
         };
         if dry_run {
             return Ok(PreparedTool::Ready(
-                json!({"id":id,"status":"planned","installed_version":current.as_ref().map(|r|&r.installed_version),"target_version":plan.resolved.version,"backend":tool.backend,"dry_run":dry_run}),
+                json!({"id":id,"status":"planned","installed_version":current.as_ref().map(|r|&r.installed_version),"target_version":plan.resolved.version,"backend":tool.backend,"dry_run":dry_run,"runtime_candidates":plan.runtime_candidates.iter().map(|e|&e.runtime).chain(plan.preview_runtimes.iter()).collect::<Vec<_>>(),"runtime_compatibility":"untested"}),
             ));
         }
         if update
@@ -729,10 +754,22 @@ impl BatchPreparation<'_> {
             receipt.verify(layout)?;
             verify_command_links(layout, id, &receipt.exports)?;
             return Ok(PreparedTool::Ready(
-                json!({"id":id,"status":"up-to-date","version":plan.resolved.version}),
+                json!({"id":id,"status":"up-to-date","version":plan.resolved.version,"runtime":receipt.environment.as_ref().map(|e|&e.runtime)}),
             ));
         }
-        let receipt = crate::lifecycle::prepare(layout, &plan, transport)?;
+        let receipt = if update {
+            crate::lifecycle::prepare_for_update(layout, &plan, transport)?
+        } else {
+            crate::lifecycle::prepare(layout, &plan, transport)?
+        };
+        if current
+            .as_ref()
+            .is_some_and(|old| old.generation == receipt.generation)
+        {
+            return Ok(PreparedTool::Ready(
+                json!({"id":id,"status":"up-to-date","version":receipt.installed_version,"runtime":receipt.environment.as_ref().map(|e|&e.runtime)}),
+            ));
+        }
         Ok(PreparedTool::Install(Box::new(receipt)))
     }
 }
@@ -775,23 +812,6 @@ fn installation_issues(layout: &Layout, config: &Config) -> Result<Vec<String>> 
         }
     }
     Ok(issues)
-}
-fn verify_command_links(
-    layout: &Layout,
-    id: &str,
-    exports: &BTreeMap<String, String>,
-) -> Result<()> {
-    let bin = layout.path("bin");
-    crate::storage::reject_symlink_ancestors(&bin, &layout.root)?;
-    for name in exports.keys() {
-        let link = bin.join(name);
-        let expected = PathBuf::from(format!("../tools/{id}/current/exports/{name}"));
-        ensure!(
-            std::fs::read_link(&link).ok().as_ref() == Some(&expected) && link.is_file(),
-            "command {name} is missing or replaced; restore the owned entry before retrying"
-        );
-    }
-    Ok(())
 }
 fn fs_exists(path: &std::path::Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()

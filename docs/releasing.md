@@ -6,6 +6,14 @@
 
 公共仓库为 **`yang-wang11/homebrew-clim`**，源码与 `Formula/clim.rb` 共用这个仓库；Homebrew tap 名仍是 **`yang-wang11/clim`**。首个稳定版本为 [0.2.0](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0)。下文示例使用此版本；以后发布须使用对应的新版本、tag 和真实摘要。没有自动发布工作流或预编译包发布。
 
+### 明确授权的 0.2.0 替换
+
+仓库所有者批准用统一运行时策略和安装列表功能的源码替换旧 `v0.2.0`
+Release/tag。旧 tag 与 Release 元数据已备份，Git 提交和用户数据保留。
+这是下文不可移动 tag 规则的一次性例外。新 Formula 使用真实归档摘要及
+`revision 1`，让 Homebrew 区分原来的 `0.2.0` 安装。后续源码修改必须使用
+新版本，不得重复使用这个例外。
+
 ## 1. 发布源码版本
 
 1. 更新 `Cargo.toml` 的版本和 `Cargo.lock` 中 clim 自身的版本；记录本次变化。

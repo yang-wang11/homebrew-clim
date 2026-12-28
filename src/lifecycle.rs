@@ -12,7 +12,7 @@ use std::{
     fs::{self, File},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[derive(Debug, Clone)]
 pub struct InstallPlan {
@@ -20,6 +20,8 @@ pub struct InstallPlan {
     pub tool: Tool,
     pub resolved: Resolved,
     pub environment: Option<Environment>,
+    pub runtime_candidates: Vec<Environment>,
+    pub preview_runtimes: Vec<crate::environment::Identity>,
     pub config_digest: String,
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -287,12 +289,32 @@ fn make_plan_inner(
         .clone();
     let old = current(layout, id)?;
     preflight(layout, id, &tool.commands, old.as_ref())?;
+    let mut runtime_candidates = Vec::new();
+    let mut preview_runtimes = Vec::new();
     let environment = if matches!(tool.backend, Backend::Binary | Backend::Bash) {
         None
+    } else if let Some(policy) = tool.runtime.as_ref().and_then(|runtime| runtime.policy()) {
+        let environments = Environments::load(layout)?;
+        let runtimes = crate::runtime::discover(
+            tool.backend,
+            policy,
+            &environments,
+            old.as_ref()
+                .and_then(|r| r.environment.as_ref())
+                .map(|e| &e.runtime),
+        )?;
+        if setup_preview {
+            preview_runtimes = runtimes;
+            None
+        } else {
+            runtime_candidates =
+                crate::runtime::environments(tool.backend, runtimes, &environments)?;
+            runtime_candidates.first().cloned()
+        }
     } else if setup_preview {
         // Validate the selected runtime, but never invent an identity for the
         // manager that setup has only planned. This plan is preview-only.
-        if let Some(path) = tool.runtime.as_deref() {
+        if let Some(path) = tool.runtime.as_ref().and_then(|runtime| runtime.fixed()) {
             crate::environment::Identity::capture(
                 if tool.backend == Backend::Uv {
                     "python"
@@ -308,7 +330,10 @@ fn make_plan_inner(
         }
         None
     } else {
-        Some(Environments::load(layout)?.get_with_runtime(tool.backend, tool.runtime.as_deref())?)
+        Some(Environments::load(layout)?.get_with_runtime(
+            tool.backend,
+            tool.runtime.as_ref().and_then(|runtime| runtime.fixed()),
+        )?)
     };
     let resolved = crate::plan::resolve(&tool, transport)?;
     if let Some(old) = old {
@@ -332,6 +357,8 @@ fn make_plan_inner(
         tool,
         resolved,
         environment,
+        runtime_candidates,
+        preview_runtimes,
         config_digest: config_digest(config)?,
     })
 }
@@ -343,6 +370,69 @@ pub fn assert_config(layout: &Layout, expected: &str) -> Result<()> {
     Ok(())
 }
 pub fn prepare(layout: &Layout, plan: &InstallPlan, transport: &dyn Transport) -> Result<Receipt> {
+    prepare_candidates(layout, plan, transport, false)
+}
+pub fn prepare_for_update(
+    layout: &Layout,
+    plan: &InstallPlan,
+    transport: &dyn Transport,
+) -> Result<Receipt> {
+    prepare_candidates(layout, plan, transport, true)
+}
+fn prepare_candidates(
+    layout: &Layout,
+    plan: &InstallPlan,
+    transport: &dyn Transport,
+    update: bool,
+) -> Result<Receipt> {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    ensure!(
+        plan.preview_runtimes.is_empty(),
+        "setup preview cannot be executed"
+    );
+    if plan.runtime_candidates.is_empty() {
+        return prepare_once(layout, plan, transport, deadline);
+    }
+    assert_config(layout, &plan.config_digest)?;
+    let old = if update {
+        current(layout, &plan.id)?
+    } else {
+        None
+    };
+    let mut last_error = None;
+    for environment in &plan.runtime_candidates {
+        let mut selected = plan.clone();
+        selected.environment = Some(environment.clone());
+        if let Some(old) = &old
+            && old.matches_plan(&selected)?
+        {
+            old.verify(layout)?;
+            verify_command_links(layout, &plan.id, &old.exports)?;
+            assert_config(layout, &plan.config_digest)?;
+            return Ok(old.clone());
+        }
+        match prepare_once(layout, &selected, transport, deadline) {
+            Ok(receipt) => return Ok(receipt),
+            Err(error)
+                if error
+                    .downcast_ref::<crate::backend::RuntimeIncompatibility>()
+                    .is_some() =>
+            {
+                last_error = Some(error)
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.context("no runtime candidates")?).context(
+        "no compatible runtime found among the frozen candidates; previous installation preserved",
+    )
+}
+fn prepare_once(
+    layout: &Layout,
+    plan: &InstallPlan,
+    transport: &dyn Transport,
+    deadline: Instant,
+) -> Result<Receipt> {
     if plan.tool.backend == Backend::Bash {
         ensure!(
             matches!(
@@ -398,12 +488,13 @@ pub fn prepare(layout: &Layout, plan: &InstallPlan, transport: &dyn Transport) -
         _ => {
             let env = plan.environment.as_ref().context("missing environment")?;
             env.verify(plan.tool.backend)?;
-            crate::backend::install(
+            crate::backend::install_until(
                 &plan.tool,
                 &plan.resolved,
                 &env.manager,
                 &env.runtime,
                 &path,
+                deadline,
             )?;
         }
     }
@@ -448,6 +539,23 @@ pub fn prepare(layout: &Layout, plan: &InstallPlan, transport: &dyn Transport) -
     assert_config(layout, &plan.config_digest)?;
     write_yaml(&path.join("receipt.yaml"), &receipt)?;
     Ok(receipt)
+}
+pub(crate) fn verify_command_links(
+    layout: &Layout,
+    id: &str,
+    exports: &BTreeMap<String, String>,
+) -> Result<()> {
+    let bin = layout.path("bin");
+    reject_symlink_ancestors(&bin, &layout.root)?;
+    for name in exports.keys() {
+        let link = bin.join(name);
+        let expected = PathBuf::from(format!("../tools/{id}/current/exports/{name}"));
+        ensure!(
+            fs::read_link(&link).ok().as_ref() == Some(&expected) && link.is_file(),
+            "command {name} is missing or replaced; restore the owned entry before retrying"
+        );
+    }
+    Ok(())
 }
 fn sync_parent(path: &Path) -> Result<()> {
     File::open(path.parent().context("missing parent")?)?.sync_all()?;
@@ -699,4 +807,32 @@ pub fn rollback(layout: &Layout, id: &str) -> Result<Receipt> {
     receipt.verify(layout)?;
     activate(layout, receipt.clone())?;
     Ok(receipt)
+}
+#[cfg(test)]
+mod runtime_preview_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    struct Metadata;
+    impl Transport for Metadata {
+        fn get(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+            Ok(br#"{"info":{"version":"1.2.3"}}"#.to_vec())
+        }
+    }
+    #[test]
+    fn setup_preview_lists_runtimes_without_manager_identity_or_install_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("absent");
+        let runtime = temp.path().join("python");
+        fs::write(&runtime, "#!/bin/sh\necho 'Python 3.15.1'\n").unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).unwrap();
+        let layout = Layout::new(root.clone()).unwrap();
+        let config:Config=yaml_serde::from_str(&format!("schema_version: 1\ntools:\n  demo:\n    backend: uv\n    package: demo\n    runtime: {{policy: latest-compatible, candidates: [{}]}}\n    commands: {{demo: demo}}\n",runtime.display())).unwrap();
+        let plan = make_setup_preview(&layout, &config, "demo", &Metadata).unwrap();
+        assert!(plan.environment.is_none());
+        assert!(plan.runtime_candidates.is_empty());
+        assert_eq!(plan.preview_runtimes[0].version, "3.15.1");
+        assert!(!root.exists());
+        assert!(prepare(&layout, &plan, &Metadata).is_err());
+        assert!(!root.exists());
+    }
 }

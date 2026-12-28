@@ -5,7 +5,7 @@ use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 pub fn install(
     tool: &Tool,
@@ -13,6 +13,61 @@ pub fn install(
     manager: &Identity,
     runtime: &Identity,
     generation: &Path,
+) -> Result<()> {
+    install_until(
+        tool,
+        resolved,
+        manager,
+        runtime,
+        generation,
+        Instant::now() + Duration::from_secs(300),
+    )
+}
+#[derive(Debug)]
+pub struct RuntimeIncompatibility;
+impl std::fmt::Display for RuntimeIncompatibility {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("initial package installation is incompatible with the selected runtime")
+    }
+}
+impl std::error::Error for RuntimeIncompatibility {}
+fn installer_result(result: Result<String>, backend: crate::config::Backend) -> Result<String> {
+    result.map_err(|error| {
+        let incompatible = error
+            .downcast_ref::<crate::process::ProgramFailure>()
+            .is_some_and(|failure| {
+                matches!(
+                    (backend, failure.category),
+                    (
+                        crate::config::Backend::Uv,
+                        crate::process::FailureCategory::WheelsUnavailable
+                            | crate::process::FailureCategory::PythonRequirement
+                    ) | (
+                        crate::config::Backend::Pnpm,
+                        crate::process::FailureCategory::NodeRequirement
+                    )
+                )
+            });
+        if incompatible {
+            error.context(RuntimeIncompatibility)
+        } else {
+            error
+        }
+    })
+}
+fn remaining(deadline: Instant) -> Result<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|duration| !duration.is_zero())
+        .context("runtime candidate installation budget exhausted")
+}
+pub(crate) fn install_until(
+    tool: &Tool,
+    resolved: &Resolved,
+    manager: &Identity,
+    runtime: &Identity,
+    generation: &Path,
+    deadline: Instant,
 ) -> Result<()> {
     tool.validate()?;
     manager.verify()?;
@@ -90,12 +145,15 @@ pub fn install(
                 "--keyring-provider".into(),
                 "disabled".into(),
             ];
-            crate::process::execute(
-                &manager.path,
-                &args,
-                generation,
-                &env,
-                Duration::from_secs(300),
+            installer_result(
+                crate::process::execute(
+                    &manager.path,
+                    &args,
+                    generation,
+                    &env,
+                    remaining(deadline)?,
+                ),
+                tool.backend,
             )
             .with_context(|| {
                 format!("uv install failed with selected Python {}", runtime.version)
@@ -177,13 +235,13 @@ pub fn install(
                 "--engine-strict".into(),
                 "--ignore-scripts".into(),
             ];
-            crate::process::execute(
-                &manager.path,
-                &args,
-                &project,
-                &env,
-                Duration::from_secs(300),
-            )?;
+            installer_result(
+                crate::process::execute(&manager.path, &args, &project, &env, remaining(deadline)?),
+                tool.backend,
+            )
+            .with_context(|| {
+                format!("installation with selected Node {} failed", runtime.version)
+            })?;
             verify_node_package(&project, package, resolved)?;
             if !tool.allow_builds.is_empty() {
                 // Rebuild only the already installed, verified dependency graph; do not resolve again.
@@ -214,7 +272,7 @@ pub fn install(
                     &rebuild,
                     &project,
                     &env,
-                    Duration::from_secs(300),
+                    remaining(deadline)?,
                 )?;
                 ensure!(
                     crate::artifact::file_digest(&project.join("pnpm-lock.yaml"))? == lock_digest,

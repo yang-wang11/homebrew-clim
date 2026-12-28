@@ -36,7 +36,8 @@ Success means exit code 0, uv/pnpm marked `ready` in `status`, and `config_file`
 Workflow: **register → preview → install → check version**. `register` does not install; register each ID only once. `setup` installs all registrations; `install <id>` installs one. uv/pnpm package and command names default to ID; use `--package` / `--command` only for overrides.
 
 See [registration details](docs/usage.en.md#registration-id-package-and-exported-commands) for scoped packages (`@tobilu/qmd`), different package/command names (`graphifyy` / `graphify`) and Bash command targets (`agy`). `--allow-script` grants trust, not a command entry; arbitrary Bash installers also need `--command`.
-uv/pnpm tools can select an existing Python/Node independently with `register --runtime /absolute/path`; existing IDs use their YAML `runtime` field. No automatic runtime download or fallback occurs. See [Graphify and safe diagnostics](docs/usage.en.md#per-tool-runtime-and-safe-installation-diagnostics).
+uv/pnpm tools can select an existing Python/Node independently with `register --runtime /absolute/path`; existing IDs use their YAML `runtime` field. Fixed paths never fall back, and runtimes are never downloaded automatically. See [Graphify and safe diagnostics](docs/usage.en.md#per-tool-runtime-and-safe-installation-diagnostics).
+**0.2.0 features:** opt into `register --runtime-policy latest-compatible` to re-evaluate existing Python/Node candidates on tool updates; configuration keeps the policy and receipts record the selected runtime. `clim install --list [id]` displays registration, installation status and version without installing; add `--json` for automation. See [runtime policy](docs/usage.en.md#automatic-compatible-runtime-policy).
 `install --all`, `update --all` and setup's tool phase prepare up to **10 tools concurrently across uv, pnpm, Bash and binary**, not ten per backend; activation and shared-state publication remain serial. See [batch concurrency](docs/usage.en.md#batch-installation-and-concurrency).
 
 ### bash: Herdr
@@ -84,6 +85,8 @@ clim install ruff
 Local code changes do not automatically update a Homebrew installation. During development, build and run `./target/release/clim` directly. After pushing to `main`, an existing HEAD installation can update with `brew upgrade --fetch-HEAD yang-wang11/clim/clim`.
 
 Stable release flow: **change code and pass checks → bump the version, commit and push to `homebrew-clim` → publish a version tag and GitHub Release → update and push this repository's Formula (version, tag archive URL and actual SHA-256) → users run `brew update` and `brew upgrade yang-wang11/clim/clim`**. Source and tap share one repository; no second repository or Formula copy is needed. Pushing code or creating a Release alone does not update a stable Homebrew installation; there is currently no automated release workflow. See the [release guide](docs/releasing.en.md).
+
+The owner explicitly approved replacing the earlier `v0.2.0`; the updated Formula uses `revision 1` to distinguish it for Homebrew upgrades. Git history and user data are retained. Future releases must use new version tags.
 
 Use `clim list` for an overview, `clim list ruff` for details, and `clim status --verify` for integrity diagnostics. `init`, `check`, `info`, and `doctor` were removed: initialize with `setup` (`setup binary` without manager downloads), and preview installation with `install --dry-run`.
 

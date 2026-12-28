@@ -38,8 +38,16 @@
   or existing-generation integrity checks.
 - Optional per-tool `runtime` / `register --runtime` selects an existing absolute
   Python/Node path for uv/pnpm only; omission preserves old serialized intent and
-  defaults. Never silently fall back, download runtimes or alter shared defaults.
+  defaults. Fixed paths never fall back. Opt-in `runtime: {policy: latest-compatible}`
+  / `register --runtime-policy latest-compatible` freezes up to eight existing
+  candidates; only initial installer runtime incompatibility permits another try.
+  Keep a shared five-minute installer budget, fresh generations and actual winning
+  receipt inputs; updates may reuse a verified matching lower candidate after newer
+  ones fail. Never download runtimes or alter shared defaults/configuration intent.
   Child failures expose only fixed diagnostic categories, not child output.
+- `install --list [id]` is read-only before initialization, without locks, recovery,
+  registry requests or runtime probes. Show recorded installation/version/runtime;
+  default output is a table and `--json` is structured. Reject `--all` in this mode.
 - Configuration/state use strict YAML. Personal state is ignored; examples are
   trackable. `tools.yaml` is intent, `receipt.yaml`/`current` are installed facts,
     and `installed.yaml` is a rebuildable index. Preserve unknown user files/data.
@@ -82,6 +90,32 @@ cargo build --release --locked
 
 Documentation-only changes need relevant link/example/syntax checks. Report
 unavailable checks; fixtures do not prove live ecosystem compatibility.
+
+## Release contract
+
+For an authorized source release, follow the [English release guide](docs/releasing.en.md)
+or [Chinese release guide](docs/releasing.md). A release includes source, tag,
+GitHub Release and this repository's stable Formula, not just a local version bump.
+
+- Before publication, pass the Verification checks above, review the changes and
+  exclude personal configuration and sensitive data. Keep `Cargo.toml`, clim's own
+  `Cargo.lock` entry and `CHANGELOG.md` aligned with version `X.Y.Z`.
+- Commit and push the reviewed source to the canonical remote, then create and
+  push `vX.Y.Z` for that exact commit and publish its GitHub Release.
+- Download that tag's actual source archive and calculate SHA-256. Update
+  `Formula/clim.rb` with the matching archive URL, version and real digest;
+  validate the archive and Formula. Never guess or use placeholder digests.
+- Commit and push the Formula to `main` as a follow-up packaging change in the
+  same release. Do not move a published source tag to include its own archive
+  digest; use a new source version for source fixes.
+- Synchronize both README languages and relevant release/installation guidance.
+  Record verification evidence, whether clean-environment Homebrew install/test
+  actually ran, and whether bottles were published; do not claim unrun checks.
+  Distinguish stable-user upgrades from HEAD-to-stable migration; publishing a
+  stable Formula does not establish that existing HEAD installs switch channels.
+- Confirm the remote source/tag commit, published non-draft Release and remote
+  Formula metadata agree before reporting publication complete. On any failure,
+  stop and report the completed parts and blocker; a partial release is not complete.
 
 ## Documentation maintenance
 

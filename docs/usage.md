@@ -166,6 +166,34 @@ clim register graphify --backend uv --package graphifyy \
 
 若需要不同的公共命令名，另一种替代写法是 `--command my-graphify=graphify`：仍用 `install graphify` 选择注册项，运行时使用 `my-graphify`。除非同时提供 `--command graphify`，否则只导出该别名。Python 与包的兼容要求仍需满足；依赖需要源码构建时，uv 的 wheel-only [仅轮子包] 安装可能失败。注册成功不代表包兼容。
 
+#### 自动兼容运行时策略
+
+更新后的 0.2.0 包含这项明确启用的功能；已有旧 0.2.0 安装通过 Homebrew `revision 1` 升级。固定的 `runtime` 路径不会自动切换，省略字段保留原有默认选择。对**新**的 uv 或 pnpm 注册项，按需选择一个例子：
+
+```sh
+clim register ruff --backend uv --runtime-policy latest-compatible
+clim register prettier --backend pnpm --runtime-policy latest-compatible
+```
+
+`--runtime-policy` 与 `--runtime` 互斥。已有 ID 只编辑 `tools.yaml` 中的 `runtime` 字段：
+
+```yaml
+runtime:
+  policy: latest-compatible
+  # 可选：仅从这些已有的绝对路径中选择。
+  candidates:
+    - /opt/homebrew/bin/python3.15
+    - /opt/homebrew/bin/python3.13
+```
+
+pnpm 改为 Node 路径。省略 `candidates` 时，从当前/已配置运行时及有限的 PATH 目录发现带版本的 Python/Node 命令。最多探测 32 个路径，保留最多 8 个不同候选，按数字版本从新到旧排序；同一版本的正式版优先于预发布版。这不是全盘扫描全部运行时。显式清单须包含 1–32 个路径；不可用的候选会跳过，不会下载。
+
+安装只解析一次目标包版本，冻结运行时身份，再逐个使用独立新代次尝试；共用五分钟安装器执行预算。只有首次 uv Python/轮子包或 pnpm Node 版本不兼容错误允许尝试下一个候选。网络、访问、未知、完整性、导出及已授权构建失败立即停止该工具。构建权限不变，仍共用最多十个工具任务并串行激活。
+
+`install`、`update --all` 和 setup 的工具阶段使用该策略。`update <id>` 仍跳过缺失或固定版本的工具。每次适用更新都会重新评估新候选，即使包版本相同；新候选不兼容后，可复用已验证且匹配的旧安装。新包版本重新检查。只有安装与导出验证成功才激活新记录；失败保留旧安装。回滚使用保留记录的原运行时，不使用今天的首选版本。安装验证不保证第三方命令的所有功能正常。
+
+**`tools.yaml` 保留策略，不自动改写成实际运行时路径。**安装记录保存实际路径、版本与身份。升级 clim 本身不会升级已安装工具。预览列出候选并标为 `runtime_compatibility: untested`，不安装依赖。旧版 clim 不能读取新策略映射；降级前应改回固定路径或省略字段。
+
 #### pnpm：注册 npm CLI 包
 
 先确保已有可用的 Node；`setup pnpm` 不安装 Node。需要选择运行时时，使用 `clim setup pnpm --runtime /absolute/path/to/node`。
@@ -237,6 +265,8 @@ clim register demo-release --backend binary --repo acme/demo \
 
 ```sh
 clim install --all --dry-run --json
+clim install --list
+clim install --list ruff --json
 clim update --all
 clim list
 clim list ruff
@@ -254,6 +284,7 @@ clim unregister ruff
 | `register <id> ...` | 新增注册，不安装；uv/pnpm 默认包名和命令名为 ID，binary/bash 需命令目标 |
 | `install <id> / --all` | 按配置准备新代，验证后激活；可用于重新安装 |
 | `install <id> / --all --dry-run` | 解析目标并报告当前/目标版本，不执行安装、不写持久状态 |
+| `install --list [id]` | 只读表格显示注册项、安装状态/版本与记录的运行时；`--json` 输出结构化行 |
 | `update --all` | 处理全部注册项，安装缺失项并按配置更新，包括固定版本；已验证且未变化的安装不重装 |
 | `update <id>` | 更新已安装且版本为 `latest` 的单项；否则报告 `not-installed` / `pinned` |
 | `list [id]` | 无 ID 查看概览；有 ID 查看注册、来源和完整安装记录 |
@@ -263,7 +294,7 @@ clim unregister ruff
 | `unregister <id>` | 删除注册；已安装时必须先卸载 |
 | `inspect-script <url>` | 下载脚本，输出内容和摘要供审核，不执行 |
 
-`install/update` 必须指定一个 ID 或 `--all`，不能同时指定。批量失败继续报告其他工具，任一失败时总体返回非零。安装预览的 `planned` 不是安装成功或运行兼容性的保证。
+安装/更新操作必须指定一个 ID 或 `--all`，不能同时指定。独立的 `install --list [id]` 模式接受可选过滤项、拒绝 `--all`，无需初始化。它只报告记录事实，不获取变更锁、恢复事务、探测运行时或联系包仓库；完整性检查用 `status --verify`。批量失败继续报告其他工具，任一失败时总体返回非零。安装预览的 `planned` 不是安装成功或运行兼容性的保证。
 
 #### 批量安装与并发
 
@@ -284,7 +315,7 @@ clim unregister ruff
 | --- | --- |
 | `--root <path>` | 指定管理目录；默认 `$HOME/cli`，不会自动读取当前目录的配置 |
 | `--dry-run` | 预览，不写持久状态、不执行安装产物；仍可能读取网络元数据 |
-| `--json` | 输出紧凑 JSON，适合自动化；普通输出也是 JSON，只是带缩进 |
+| `--json` | 输出紧凑 JSON，适合自动化；普通输出为缩进 JSON，`install --list` 默认表格除外 |
 
 ```sh
 # 测试目录独立于默认 ~/cli；后续命令都要继续传同一个 --root。

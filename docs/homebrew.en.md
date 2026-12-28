@@ -4,7 +4,7 @@
 
 `Formula/clim.rb` installs **clim itself**, not a brew tool backend. It requires macOS; Homebrew supplies Rust for the build, and Cargo uses the lockfile.
 
-**The public `yang-wang11/homebrew-clim` repository contains both source and `Formula/clim.rb`; its tap name is `yang-wang11/clim`.** Stable 0.2.0 builds the immutable `v0.2.0` source archive with its actual SHA-256. Optional HEAD installation builds `main`; neither supplies prebuilt bottles.
+**The public `yang-wang11/homebrew-clim` repository contains both source and `Formula/clim.rb`; its tap name is `yang-wang11/clim`.** Stable 0.2.0 builds the version-pinned `v0.2.0` source archive with its actual SHA-256. The owner explicitly approved replacing the original 0.2.0; Homebrew `revision 1` distinguishes the replacement for upgrades. Optional HEAD installation builds `main`; neither supplies prebuilt bottles.
 
 ## Install
 

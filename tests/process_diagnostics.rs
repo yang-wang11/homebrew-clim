@@ -152,3 +152,98 @@ fn python_requirement_failure_is_classified_without_echoing_metadata() {
     );
     assert!(!message.contains("fixture-private-secret") && !message.contains("<3.15"));
 }
+
+#[test]
+fn pnpm_12_diagnostics_distinguish_node_requirements_from_manager_requirements() {
+    for (diagnostic, expected) in [
+        (
+            "Error: ERR_PNPM_UNSUPPORTED_ENGINE\n\n  × installing dependencies\n  ╰─▶ Unsupported engine for engine-fixture@file:../dep: wanted: {\"node\":\"<1\"} (current: {\"node\":\"26.15.1\"})\n",
+            process::FailureCategory::NodeRequirement,
+        ),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE\nUnsupported engine for engine-fixture@file:../dep:\nwanted: {\"node\":\"<1\"} (current: {\"node\":\"26.15.1\"})",
+            process::FailureCategory::NodeRequirement,
+        ),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE\nUnsupported engine for demo:\nwanted: {\"pnpm\":\"<1\"} (current: {\"pnpm\":\"12.31.0\",\"node\":\"26.15.1\"})",
+            process::FailureCategory::Unknown,
+        ),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE\nUnsupported engine for demo:\nwanted: {\"node\":\"<1\",\"pnpm\":\"<1\"} (current: {\"node\":\"26.15.1\",\"pnpm\":\"12.31.0\"})",
+            process::FailureCategory::Unknown,
+        ),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE\nUnsupported engine for demo:\nwanted: malformed-node (current: malformed-node)",
+            process::FailureCategory::Unknown,
+        ),
+    ] {
+        let tmp = tempdir().unwrap();
+        let program = tmp.path().join("pnpm");
+        script(
+            &program,
+            &format!("printf '%s\\n' '{diagnostic}' 'fixture-private-secret' >&2; exit 1"),
+        );
+        let error = process::execute(
+            &program,
+            &[],
+            tmp.path(),
+            &BTreeMap::new(),
+            Duration::from_secs(3),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<process::ProgramFailure>()
+                .unwrap()
+                .category,
+            expected
+        );
+        assert!(!format!("{error:?}").contains("fixture-private-secret"));
+    }
+}
+
+#[test]
+fn stdout_engine_errors_are_classified_without_overriding_non_retryable_stderr() {
+    let diagnostic = "ERR_PNPM_UNSUPPORTED_ENGINE Your Node version is incompatible";
+    for (stderr, expected) in [
+        ("", process::FailureCategory::NodeRequirement),
+        (
+            "Failed to download a package",
+            process::FailureCategory::Network,
+        ),
+        ("403 Forbidden", process::FailureCategory::Authentication),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE Your pnpm version is incompatible",
+            process::FailureCategory::Unknown,
+        ),
+        (
+            "ERR_PNPM_UNSUPPORTED_ENGINE\nUnsupported engine for demo:\nwanted: {\"pnpm\":\"<1\"} (current: {\"pnpm\":\"12.31.0\"})",
+            process::FailureCategory::Unknown,
+        ),
+    ] {
+        let tmp = tempdir().unwrap();
+        let program = tmp.path().join("pnpm");
+        script(
+            &program,
+            &format!(
+                "printf '%s\\n' '{diagnostic}' 'stdout-fixture-private-secret'; printf '%s\\n' '{stderr}' 'stderr-fixture-private-secret' >&2; exit 1"
+            ),
+        );
+        let error = process::execute(
+            &program,
+            &[],
+            tmp.path(),
+            &BTreeMap::new(),
+            Duration::from_secs(3),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<process::ProgramFailure>()
+                .unwrap()
+                .category,
+            expected
+        );
+        assert!(!format!("{error:?}").contains("fixture-private-secret"));
+    }
+}

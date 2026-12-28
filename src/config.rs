@@ -69,12 +69,81 @@ pub struct Tool {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<std::path::PathBuf>,
+    pub runtime: Option<RuntimeSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
     pub commands: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow_builds: Vec<BuildPermission>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RuntimeSelection {
+    Fixed(std::path::PathBuf),
+    Policy(RuntimePolicy),
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeStrategy {
+    LatestCompatible,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimePolicy {
+    pub policy: RuntimeStrategy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<Vec<std::path::PathBuf>>,
+}
+impl From<std::path::PathBuf> for RuntimeSelection {
+    fn from(path: std::path::PathBuf) -> Self {
+        Self::Fixed(path)
+    }
+}
+impl RuntimeSelection {
+    pub fn fixed(&self) -> Option<&Path> {
+        match self {
+            Self::Fixed(path) => Some(path),
+            Self::Policy(_) => None,
+        }
+    }
+    pub fn policy(&self) -> Option<&RuntimePolicy> {
+        match self {
+            Self::Policy(policy) => Some(policy),
+            Self::Fixed(_) => None,
+        }
+    }
+    fn validate(&self) -> Result<()> {
+        let paths: Vec<&Path> = match self {
+            Self::Fixed(path) => vec![path],
+            Self::Policy(policy) => {
+                if let Some(paths) = &policy.candidates {
+                    ensure!(
+                        !paths.is_empty() && paths.len() <= 32,
+                        "runtime candidates must contain 1..32 paths"
+                    );
+                    paths.iter().map(std::path::PathBuf::as_path).collect()
+                } else {
+                    vec![]
+                }
+            }
+        };
+        for runtime in paths {
+            ensure!(
+                runtime.is_absolute()
+                    && !runtime
+                        .components()
+                        .any(|part| matches!(part, Component::ParentDir)),
+                "runtime must be an absolute path without .."
+            );
+            ensure!(
+                runtime
+                    .to_str()
+                    .is_some_and(|path| !path.chars().any(char::is_control)),
+                "runtime path must be UTF-8 without control characters"
+            );
+        }
+        Ok(())
+    }
 }
 fn latest() -> String {
     "latest".into()
@@ -144,19 +213,7 @@ impl Tool {
                 matches!(self.backend, Backend::Uv | Backend::Pnpm),
                 "runtime override requires uv or pnpm"
             );
-            ensure!(
-                runtime.is_absolute()
-                    && !runtime
-                        .components()
-                        .any(|part| matches!(part, std::path::Component::ParentDir)),
-                "runtime must be an absolute path without .."
-            );
-            ensure!(
-                runtime
-                    .to_str()
-                    .is_some_and(|path| !path.chars().any(char::is_control)),
-                "runtime path must be UTF-8 without control characters"
-            );
+            runtime.validate()?;
         }
         ensure!(!self.commands.is_empty(), "declare at least one command");
         for (name, target) in &self.commands {

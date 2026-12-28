@@ -4,9 +4,82 @@ The first section records the latest behavior and documentation checks. Earlier 
 and historical sections retain their original test counts, command names and observed entry paths;
 they are not assertions about today's CLI or filesystem. Use the
 [current usage guide](usage.en.md) for commands and the
-[current design](superpowers/specs/2026-12-27-clim-v1-design.md) for contracts.
+[core design](superpowers/specs/2026-12-27-clim-v1-design.md) and
+[runtime policy design](superpowers/specs/2026-12-28-runtime-policy-design.md) for contracts.
 
-## Stable 0.2.0 publication (2026-12-28)
+## Approved 0.2.0 replacement
+
+The owner approved pushing all current changes and replacing only the earlier
+`v0.2.0` Release/tag. A verified Git bundle retains the old tag and complete
+history; the original Release metadata is saved separately. No Git commits or
+user tool data are deleted. This is an explicit one-time exception to published
+tag immutability, not the normal future release workflow.
+
+Fresh source checks passed all 181 tests, formatting, Clippy and the locked
+release build. The 22 Markdown files, 79 local links/anchors, 69 shell examples
+and four bilingual command pairs passed checks. The actual replacement archive
+and Homebrew `revision 1` are verified in the follow-up packaging step after
+source publication; the tag does not include its own new archive digest.
+
+## 0.2.0 runtime policy and install listing checks (2026-12-28)
+
+- New runtime and listing tests first failed against the prior implementation.
+  `cargo test --locked` passed **181 tests** after the review fixes: coverage includes strict policy
+  parsing, legacy runtime strings, read-only listing, numeric candidate ordering,
+  canonical alias deduplication, frozen identities and package versions, uv/pnpm
+  compatibility retries, non-retryable network/unknown/build/export failures,
+  lower-runtime update reuse, newly compatible runtime upgrades, rollback and
+  failed updates retaining pointers, exports, receipts and the installed index.
+  Existing ten-worker/coordinator and fixed-runtime regressions remain passing.
+- `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and
+  `cargo build --release --locked` passed. No dependency or lockfile was changed.
+- Real isolated temporary-root installations used existing uv 0.14.0 and pnpm
+  12.31.0. Ruff 0.17.8 selected Python 3.15.3; Prettier 3.10.3 selected Node
+  26.15.1; Graphify (`graphifyy==0.9.136`) selected compatible Python 3.13.18.
+  Ruff and Prettier version checks and Graphify `--help` succeeded. Graphify
+  warned about an older independently installed agent skill; that skill was not
+  modified. No runtime was downloaded and no build restriction was relaxed.
+- Actual `install --list` displayed the three installed versions and recorded
+  runtimes in an aligned table. Subsequent `update --all --json` reported all
+  three as up-to-date, including Graphify's verified lower-runtime installation.
+  Registrations retained `policy: latest-compatible`, not rewritten paths.
+  With only the temporary bin prepended to PATH, `status --verify --json`
+  reported `healthy: true` and no issues. User tools, shared defaults and shell
+  configuration were not modified.
+- The release-build preview listed frozen Python/Node candidates with
+  `runtime_compatibility: untested`, rather than asserting package compatibility.
+  Documentation checks passed for 22 Markdown files, 79 local links/anchors and
+  69 shell examples. Both README and usage-guide pairs have matching shell
+  examples after excluding translated comments; `git diff --check HEAD` passed.
+- Independent review found three compatibility defects: modern pnpm engine
+  diagnostics were not recognized, stdout-only diagnostics were ignored, and
+  eagerly probing a manager under unselected lower runtimes could block a viable
+  preferred runtime. Each was reproduced by a failing regression before its fix.
+  Tests now cover pnpm 10/12 diagnostic forms on both streams, non-retryable
+  errors taking precedence, deferred lower-runtime manager execution and frozen
+  manager integrity. Manager startup/build failures remain fatal, not retryable.
+- An actual offline pnpm 12.31.0 installation of a local dependency requiring
+  Node `<1` produced the expected unsupported-engine failure under Node 26.15.1.
+  Its wrapped, inline `wanted`/`current` diagnostic is now a regression fixture.
+  This check used only a private temporary HOME/store; no runtime was downloaded.
+  pnpm 10 stdout behavior is covered by source verification and fixtures, not a
+  live pnpm 10 installation.
+- After those fixes, all four project gates passed again. The rebuilt release
+  binary displayed the three tools, returned all up-to-date on update-all and
+  reported healthy status with no issues in the same isolated temporary root.
+- Candidate discovery is bounded, not an exhaustive search of all installed
+  version managers. The five-minute budget covers installer execution across
+  attempts, not metadata lookup or runtime discovery. Installation/export checks
+  do not prove all third-party command behavior. Dedicated secret scanners were
+  unavailable; targeted credential/path-pattern checks are not a comprehensive
+  automated audit. These are development checks, not a new release, Homebrew
+  upgrade or clean-environment Formula installation/test.
+
+## Earlier 0.2.0 publication, superseded by the approved replacement
+
+The owner explicitly approved replacing this earlier Release/tag with the current
+verified source while retaining Git history. The following archive digest and
+commits describe the earlier publication, not the replacement's source archive.
 
 - Source commit `edc66ec` was pushed to `main`, tagged immutably as `v0.2.0`,
   and published as the [clim 0.2.0 GitHub Release](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0).

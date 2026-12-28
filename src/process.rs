@@ -14,17 +14,25 @@ const OUTPUT_LIMIT: u64 = 2 * 1024 * 1024;
 pub enum FailureCategory {
     WheelsUnavailable,
     PythonRequirement,
+    NodeRequirement,
     Resolution,
     Network,
     Authentication,
     Unknown,
 }
 impl FailureCategory {
-    fn classify(stderr: &[u8]) -> Self {
+    fn classify(diagnostics: &[u8]) -> Self {
         // Treat child output as untrusted data. Only the category leaves this function.
-        let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+        let text = String::from_utf8_lossy(diagnostics).to_ascii_lowercase();
         if text.contains("401 unauthorized") || text.contains("403 forbidden") {
             Self::Authentication
+        } else if text.contains("failed to download")
+            || text.contains("failed to fetch")
+            || text.contains("request failed")
+        {
+            Self::Network
+        } else if text.contains("err_pnpm_unsupported_engine") && pnpm_node_requirement(&text) {
+            Self::NodeRequirement
         } else if text.contains("no usable wheels")
             || text.contains("no compatible wheel")
             || (text.contains("wheels are required") && text.contains("--no-build"))
@@ -35,11 +43,6 @@ impl FailureCategory {
             || text.contains("python requirement")
         {
             Self::PythonRequirement
-        } else if text.contains("failed to download")
-            || text.contains("failed to fetch")
-            || text.contains("request failed")
-        {
-            Self::Network
         } else if text.contains("no solution found when resolving dependencies") {
             Self::Resolution
         } else {
@@ -54,6 +57,9 @@ impl FailureCategory {
             Self::PythonRequirement => {
                 "Python requirement incompatible; select an existing compatible runtime using register --runtime or the tool's runtime field in tools.yaml"
             }
+            Self::NodeRequirement => {
+                "Node requirement incompatible; select an existing compatible runtime using register --runtime or the tool's runtime field in tools.yaml"
+            }
             Self::Resolution => {
                 "dependency resolution failed; check package/version compatibility with the selected runtime"
             }
@@ -66,6 +72,37 @@ impl FailureCategory {
             Self::Unknown => "failure cause unclassified",
         }
     }
+}
+fn pnpm_node_requirement(text: &str) -> bool {
+    if text.contains("your pnpm version is incompatible") {
+        return false;
+    }
+    let mut node_requirement = text.contains("your node version is incompatible");
+    if !text.contains("unsupported engine for ") {
+        return node_requirement;
+    }
+    for line in text.lines() {
+        let Some((_, ranges)) = line.split_once("wanted:") else {
+            continue;
+        };
+        let Some((wanted, current)) = ranges.split_once("(current:") else {
+            continue;
+        };
+        let (Ok(wanted), Ok(current)) = (
+            serde_json::from_str::<serde_json::Value>(wanted.trim()),
+            serde_json::from_str::<serde_json::Value>(current.trim().trim_end_matches(')')),
+        ) else {
+            continue;
+        };
+        // A manager constraint is not a positive Node-only compatibility failure.
+        if wanted.get("pnpm").is_some() {
+            return false;
+        }
+        node_requirement |= wanted.as_object().is_some_and(|wanted| {
+            wanted.len() == 1 && wanted.get("node").is_some_and(serde_json::Value::is_string)
+        }) && current["node"].is_string();
+    }
+    node_requirement
 }
 #[derive(Debug)]
 pub struct ProgramFailure {
@@ -117,16 +154,21 @@ pub fn execute(
         }
         if let Some(status) = exited {
             if !status.success() {
-                let mut bytes = Vec::new();
-                File::open(stderr.path())?
-                    .take(OUTPUT_LIMIT + 1)
-                    .read_to_end(&mut bytes)?;
-                ensure!(
-                    bytes.len() as u64 <= OUTPUT_LIMIT,
-                    "configured program exceeded output limit"
-                );
+                let mut diagnostics = Vec::new();
+                for stream in [stdout.path(), stderr.path()] {
+                    let mut bytes = Vec::new();
+                    File::open(stream)?
+                        .take(OUTPUT_LIMIT + 1)
+                        .read_to_end(&mut bytes)?;
+                    ensure!(
+                        bytes.len() as u64 <= OUTPUT_LIMIT,
+                        "configured program exceeded output limit"
+                    );
+                    diagnostics.extend(bytes);
+                    diagnostics.push(b'\n');
+                }
                 return Err(ProgramFailure {
-                    category: FailureCategory::classify(&bytes),
+                    category: FailureCategory::classify(&diagnostics),
                     status,
                 }
                 .into());
