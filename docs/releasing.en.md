@@ -52,10 +52,11 @@ Add stable-release metadata after `homepage` in `Formula/clim.rb`, replacing the
 ```ruby
 url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
 version "0.2.0"
-sha256 "1262b04ed6678f7020a61145f04ba1dea3c36c3b0fa8e7ee969cc4b100028eab"
+sha256 "6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb"
+revision 1
 ```
 
-Keep the existing `head`, dependencies, `fetch`, `install` and test block. Stable installation needs no `--HEAD`; the current Formula builds from source rather than supplying prebuilt bottles.
+The `revision 1` shown above applies to this approved replacement only. Keep the existing `head`, dependencies, `fetch`, `install` and test block. Stable installation needs no `--HEAD`; the current Formula builds from source rather than supplying prebuilt bottles.
 
 The archive digest is calculated after the source tag exists. Publish the stable Formula on `main` as a **follow-up packaging commit**; never move the source tag to include its own archive digest. The tag fixes source, and the Formula on `main` references that tag.
 

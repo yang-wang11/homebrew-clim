@@ -51,10 +51,11 @@ fi
 ```ruby
 url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
 version "0.2.0"
-sha256 "1262b04ed6678f7020a61145f04ba1dea3c36c3b0fa8e7ee969cc4b100028eab"
+sha256 "6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb"
+revision 1
 ```
 
-保留已有 `head`、依赖、`fetch`、`install` 和测试块。稳定版安装不需要 `--HEAD`；当前 Formula 仍从源码构建，不提供预编译 bottle [二进制包]。
+上面的 `revision 1` 仅用于本次已授权替换。保留已有 `head`、依赖、`fetch`、`install` 和测试块。稳定版安装不需要 `--HEAD`；当前 Formula 仍从源码构建，不提供预编译 bottle [二进制包]。
 
 Formula 的归档摘要是在 tag 创建后计算的，因此将稳定版 Formula 作为**后续打包提交**放到 `main`；不要移动源码 tag 让它包含自己的归档摘要。tag 固定源码，`main` 中的 Formula 指向该 tag。
 

@@ -17,9 +17,26 @@ tag immutability, not the normal future release workflow.
 
 Fresh source checks passed all 181 tests, formatting, Clippy and the locked
 release build. The 22 Markdown files, 79 local links/anchors, 69 shell examples
-and four bilingual command pairs passed checks. The actual replacement archive
-and Homebrew `revision 1` are verified in the follow-up packaging step after
-source publication; the tag does not include its own new archive digest.
+and four bilingual command pairs passed checks.
+
+- Source commit `bef30b65ab2b9182cf5af10af6eda0a9d422950f` was pushed to
+  `main`. Only the old Release/tag was removed after backup. The new annotated
+  `v0.2.0` points to that source, and the replacement GitHub Release has ID
+  `500540554`. Remote source/tag and the sole published Release were confirmed.
+- The replacement archive from the Formula's canonical URL has SHA-256
+  `6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb`.
+  Its complete extracted tree matches a local `git archive` of the source tag.
+  The actual downloaded source passed `cargo build --release --locked --offline`;
+  its binary reports `clim 0.2.0` and supports read-only `install --list --json`.
+- The follow-up packaging change pins that digest and adds `revision 1`, while
+  leaving the source tag unchanged. The installed Homebrew's vendored Ruby
+  accepted the Formula syntax; a read-only path-loader check confirmed the
+  version, revision, canonical URL and digest. Homebrew reports package version
+  `0.2.0_1`, strictly newer than the original `0.2.0`.
+- No tap, installed user package, shell setting or user tool configuration was
+  changed. Full clean-environment Homebrew installation and the Formula test
+  block remain unperformed; archive build, listing smoke and metadata loading
+  are not substitutes. No prebuilt bottles are supplied.
 
 ## 0.2.0 runtime policy and install listing checks (2026-12-28)
 
