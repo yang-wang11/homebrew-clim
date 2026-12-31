@@ -1,10 +1,10 @@
 class Clim < Formula
   desc "Manage isolated personal command-line tools"
   homepage "https://github.com/yang-wang11/homebrew-clim"
-  url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
-  version "0.2.0"
-  sha256 "6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb"
-  revision 1
+  url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.3.0.tar.gz"
+  version "0.3.0"
+  sha256 "434c14d9d2882a97de0dd0777972b0f8746b0d16754eb016160ac9ffb6cd0dd1"
+  license "MIT"
   head "https://github.com/yang-wang11/homebrew-clim.git", branch: "main"
 
   depends_on :macos

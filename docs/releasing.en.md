@@ -36,7 +36,7 @@ Future source changes require a new version; do not reuse this exception.
 Download the actual tag's source archive and calculate SHA-256. Stop on download failure; never use a placeholder digest:
 
 ```sh
-VERSION=0.2.0
+VERSION=0.3.0
 archive=$(mktemp "${TMPDIR:-/tmp}/clim-release.XXXXXX")
 if curl --fail --location --proto '=https' --proto-redir '=https' \
   "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v${VERSION}.tar.gz" \
@@ -50,13 +50,13 @@ fi
 Add stable-release metadata after `homepage` in `Formula/clim.rb`, replacing the version and digest:
 
 ```ruby
-url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
-version "0.2.0"
-sha256 "6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb"
-revision 1
+url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.3.0.tar.gz"
+version "0.3.0"
+sha256 "434c14d9d2882a97de0dd0777972b0f8746b0d16754eb016160ac9ffb6cd0dd1"
+license "MIT"
 ```
 
-The `revision 1` shown above applies to this approved replacement only. Keep the existing `head`, dependencies, `fetch`, `install` and test block. Stable installation needs no `--HEAD`; the current Formula builds from source rather than supplying prebuilt bottles.
+Keep the existing `head`, dependencies, `fetch`, `install` and test block. Stable installation needs no `--HEAD`; the base Formula builds from source unless the optional bottle workflow publishes a `bottle do` block for that release.
 
 The archive digest is calculated after the source tag exists. Publish the stable Formula on `main` as a **follow-up packaging commit**; never move the source tag to include its own archive digest. The tag fixes source, and the Formula on `main` references that tag.
 

@@ -35,7 +35,7 @@ Release/tag。旧 tag 与 Release 元数据已备份，Git 提交和用户数据
 下载实际 tag 的源码归档并计算 SHA-256；下载失败则停止，不使用占位摘要：
 
 ```sh
-VERSION=0.2.0
+VERSION=0.3.0
 archive=$(mktemp "${TMPDIR:-/tmp}/clim-release.XXXXXX")
 if curl --fail --location --proto '=https' --proto-redir '=https' \
   "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v${VERSION}.tar.gz" \
@@ -49,13 +49,13 @@ fi
 在 `Formula/clim.rb` 的 `homepage` 后增加稳定版配置，替换版本和摘要：
 
 ```ruby
-url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.2.0.tar.gz"
-version "0.2.0"
-sha256 "6fc89b05ea62bd55b4d8784cc0efdced301b2714751cedb130b7bb9a7ded4ceb"
-revision 1
+url "https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.3.0.tar.gz"
+version "0.3.0"
+sha256 "434c14d9d2882a97de0dd0777972b0f8746b0d16754eb016160ac9ffb6cd0dd1"
+license "MIT"
 ```
 
-上面的 `revision 1` 仅用于本次已授权替换。保留已有 `head`、依赖、`fetch`、`install` 和测试块。稳定版安装不需要 `--HEAD`；当前 Formula 仍从源码构建，不提供预编译 bottle [二进制包]。
+保留已有 `head`、依赖、`fetch`、`install` 和测试块。稳定版安装不需要 `--HEAD`；除非通过可选 bottle 工作流为该版本发布 `bottle do` 区块，否则基础 Formula 会从源码构建。
 
 Formula 的归档摘要是在 tag 创建后计算的，因此将稳定版 Formula 作为**后续打包提交**放到 `main`；不要移动源码 tag 让它包含自己的归档摘要。tag 固定源码，`main` 中的 Formula 指向该 tag。
 

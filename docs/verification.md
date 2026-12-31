@@ -36,8 +36,21 @@ they are not assertions about today's CLI or filesystem. Use the
   all findings were fixed with regression tests before tagging.
 - A dedicated credential scanner (`gitleaks`/`trufflehog`) is not installed on
   this workstation; targeted pattern checks on the diff found no credentials or
-  private user paths. Real `v0.3.0` tag archive SHA-256 verification and the
-  follow-up `Formula/clim.rb` update are recorded in the packaging commit.
+  private user paths.
+- Source commit `1f78e6ceaa523c128c8283ddbd5833ef159413f5` was pushed to `main`.
+  Immutable annotated tag `v0.3.0` (`52f3137d76e7af8ca3cf5da6a95e1bd94ec1b899`)
+  and GitHub Release ID `504837260` (`clim 0.3.0`) were published.
+- The canonical tag archive `https://github.com/yang-wang11/homebrew-clim/archive/refs/tags/v0.3.0.tar.gz`
+  has SHA-256 `434c14d9d2882a97de0dd0777972b0f8746b0d16754eb016160ac9ffb6cd0dd1`.
+  Its extracted tree matches `git archive v0.3.0` with zero differences. The
+  downloaded archive built with `cargo build --release --locked --offline`; its
+  binary reported `clim 0.3.0` and read-only `install --list --json` returned
+  `{"tools":[]}` without creating the root.
+- The follow-up packaging commit updates `Formula/clim.rb` to `version "0.3.0"`,
+  `license "MIT"`, and the verified archive digest (removing `revision 1`) while
+  leaving `v0.3.0` untouched. Homebrew's vendored Ruby syntax check and read-only
+  `FromPathLoader` verified `PkgVersion 0.3.0 > 0.2.0_1`. No user tap, installed
+  package, shell profile, or `~/cli/` configuration was modified.
 
 ## Approved 0.2.0 replacement
 
