@@ -7,6 +7,12 @@ class Clim < Formula
   license "MIT"
   head "https://github.com/yang-wang11/homebrew-clim.git", branch: "main"
 
+  bottle do
+    root_url "https://github.com/yang-wang11/homebrew-clim/releases/download/v0.3.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:   "37742d8c3ad8e2323b24933536bafe626c6a014eaddf4d2fd81628210860a475"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "0975f9fe91a265c22c695b4d7d59d9c57b7a1027b2b2e514ac107b5fd725af1c"
+  end
+
   depends_on :macos
   depends_on "rust" => :build
 
