@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-31
+
+- Improve `latest-compatible` runtime discovery to handle large `PATH` directories (such as `/opt/homebrew/bin` past 512 entries), deduplicate paths before the 32-probe cap, and inspect sibling Homebrew keg-only `opt/{node@,python@3}*/bin` directories when `candidates` is omitted.
+- Clean up failed partial generation directories after failed installation attempts (with symlink-safe path re-verification) and prune old managed generations on activation (retaining the active generation plus two earlier managed generations for rollback while preserving unknown user files).
+- Add `clim register <id> --update` (and `--clear-runtime`) for safe in-place registration edits without changing backends or dropping omitted fields (including `allow_builds` and matching `source` subfields), reject unused `--format`/`--asset-template` flags, and reset Bash script trust on URL/digest changes unless `--allow-script` is explicitly passed again.
+- Render human-readable tables and summaries by default for `list`, `status`, `install`, and `update`, with coordinator-only stderr progress lines during batch runs; preserve compact `--json` output with no stderr progress for automation.
+- Add bounded `.zip` archive support (`--format zip` and automatic `.zip` detection for GitHub Releases / metadata feeds), rejecting symlinks, encrypted entries, special Unix modes, traversal paths, and excessive expansion.
+- Add MIT `LICENSE`, ignore `.DS_Store` in `.gitignore`, split `src/cli.rs` into focused submodules, and add GitHub Actions workflows for macOS CI (`.github/workflows/ci.yml`) and Homebrew bottle building/publishing (`.github/workflows/release-bottles.yml`).
+
 ## [0.2.0] — 2026-12-28
 
 - Add opt-in `latest-compatible` runtime selection shared by uv/Python and pnpm/Node, with bounded existing candidates, isolated compatibility-only retries and actual runtime receipts. Re-evaluate candidates on tool updates while preserving fixed paths, configuration intent, build restrictions and old installations on failure.

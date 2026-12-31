@@ -427,6 +427,7 @@ fn prepare_candidates(
         "no compatible runtime found among the frozen candidates; previous installation preserved",
     )
 }
+pub const RETAINED_GENERATIONS: usize = 3;
 fn prepare_once(
     layout: &Layout,
     plan: &InstallPlan,
@@ -452,6 +453,22 @@ fn prepare_once(
     layout.directory(&parent)?;
     let path = generation_path(layout, &plan.id, &token)?;
     fs::create_dir(&path)?;
+    match prepare_generation_contents(layout, plan, transport, deadline, token.clone(), &path) {
+        Ok(receipt) => Ok(receipt),
+        Err(error) => {
+            remove_generation_dir(layout, &plan.id, &token);
+            Err(error)
+        }
+    }
+}
+fn prepare_generation_contents(
+    layout: &Layout,
+    plan: &InstallPlan,
+    transport: &dyn Transport,
+    deadline: Instant,
+    token: String,
+    path: &Path,
+) -> Result<Receipt> {
     layout.directory(&path.join("exports"))?;
     match plan.tool.backend {
         Backend::Binary => {
@@ -473,7 +490,7 @@ fn prepare_once(
             )?;
             for (name, target) in &plan.tool.commands {
                 let target = path.join("payload").join(target);
-                crate::backend::executable_within(&target, &path)?;
+                crate::backend::executable_within(&target, path)?;
                 symlink(target, path.join("exports").join(name))?;
             }
         }
@@ -482,7 +499,7 @@ fn prepare_once(
             &plan.id,
             &plan.tool,
             &plan.resolved,
-            &path,
+            path,
             transport,
         )?,
         _ => {
@@ -493,7 +510,7 @@ fn prepare_once(
                 &plan.resolved,
                 &env.manager,
                 &env.runtime,
-                &path,
+                path,
                 deadline,
             )?;
         }
@@ -511,7 +528,7 @@ fn prepare_once(
             Backend::Pnpm => format!("node/node_modules/.bin/{original}"),
             Backend::Bash => original.clone(),
         };
-        crate::backend::executable_within(&path.join(&relative), &path)?;
+        crate::backend::executable_within(&path.join(&relative), path)?;
         targets.insert(
             name.clone(),
             CommandTarget {
@@ -708,7 +725,72 @@ pub fn activate(layout: &Layout, receipt: Receipt) -> Result<()> {
         journal.new.as_ref(),
     )?;
     reconcile(layout, &journal, journal.new.as_ref())?;
-    finish(layout)
+    finish(layout)?;
+    if let Some(active) = journal.new.as_ref() {
+        prune_generations(layout, &journal.id, &active.generation);
+    }
+    Ok(())
+}
+fn is_managed_generation_name(name: &str) -> bool {
+    let Some((timestamp, pid)) = name.strip_prefix('g').and_then(|rest| rest.split_once('-'))
+    else {
+        return false;
+    };
+    timestamp.len() == 32
+        && timestamp.bytes().all(|byte| byte.is_ascii_digit())
+        && !pid.is_empty()
+        && pid.bytes().all(|byte| byte.is_ascii_digit())
+}
+fn prune_generations(layout: &Layout, id: &str, active: &str) {
+    let directory = layout.path(&format!("tools/{id}/generations"));
+    if reject_symlink_ancestors(&directory, &layout.root).is_err() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return;
+    };
+    let mut older = Vec::new();
+    let mut newer = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name == active || !is_managed_generation_name(&name) {
+            continue;
+        }
+        if !fs::symlink_metadata(entry.path().join("receipt.yaml"))
+            .is_ok_and(|meta| meta.file_type().is_file())
+        {
+            continue;
+        }
+        if name.as_str() < active {
+            older.push(name);
+        } else {
+            newer.push(name);
+        }
+    }
+    older.sort_by(|a, b| b.cmp(a));
+    newer.sort_by(|a, b| b.cmp(a));
+    let keep_other = RETAINED_GENERATIONS.saturating_sub(1);
+    let kept_older = older.len().min(keep_other);
+    let kept_newer = newer.len().min(keep_other - kept_older);
+    for generation in older
+        .into_iter()
+        .skip(kept_older)
+        .chain(newer.into_iter().skip(kept_newer))
+    {
+        remove_generation_dir(layout, id, &generation);
+    }
+}
+fn remove_generation_dir(layout: &Layout, id: &str, generation: &str) {
+    if let Ok(path) = generation_path(layout, id, generation)
+        && fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_dir())
+    {
+        let _ = fs::remove_dir_all(&path);
+    }
 }
 pub fn uninstall(layout: &Layout, id: &str) -> Result<()> {
     let old = current(layout, id)?.context("tool is not installed")?;

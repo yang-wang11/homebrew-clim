@@ -153,7 +153,7 @@ pub fn resolve(tool: &Tool, transport: &dyn Transport) -> Result<Resolved> {
                 } else if name.ends_with(".tar") {
                     Format::Tar
                 } else if name.ends_with(".zip") {
-                    bail!("zip assets are not supported in V1")
+                    Format::Zip
                 } else {
                     Format::Raw
                 });

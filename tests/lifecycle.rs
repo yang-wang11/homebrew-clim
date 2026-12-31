@@ -499,3 +499,107 @@ fn unknown_receipt_source_fields_are_rejected_in_receipts_and_journals() {
         }
     }
 }
+
+#[test]
+fn failed_prepare_cleans_up_its_partial_generation_directory() {
+    let (_dir, layout) = root();
+    let config = config("1.0.0", b"expected", &["demo"]);
+    write_yaml(&layout.path("tools.yaml"), &config).unwrap();
+    let transport = Download(b"wrong-content".to_vec());
+    let plan = lifecycle::make_plan(&layout, &config, "demo", &transport).unwrap();
+    assert!(lifecycle::prepare(&layout, &plan, &transport).is_err());
+    let entries: Vec<_> = fs::read_dir(layout.path("tools/demo/generations"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(
+        entries.is_empty(),
+        "failed prepare left partial generations behind: {entries:?}"
+    );
+}
+
+#[test]
+fn activation_prunes_old_managed_generations_while_preserving_rollback_and_user_files() {
+    let (_dir, layout) = root();
+    let generations_dir = layout.path("tools/demo/generations");
+    fs::create_dir_all(&generations_dir).unwrap();
+    fs::write(generations_dir.join("notes.txt"), b"keep").unwrap();
+    fs::create_dir(generations_dir.join("user notes")).unwrap();
+    fs::write(generations_dir.join("user notes/data"), b"keep data").unwrap();
+    symlink("/missing-user-target", generations_dir.join("user-link")).unwrap();
+
+    let outside_target = layout.path("outside-user-dir");
+    fs::create_dir(&outside_target).unwrap();
+    fs::write(outside_target.join("precious.txt"), b"keep").unwrap();
+    symlink(
+        &outside_target,
+        generations_dir.join("g00000000000000000000000000000001-1"),
+    )
+    .unwrap();
+    fs::create_dir(generations_dir.join("g00000000000000000000000000000002-1")).unwrap();
+    fs::write(
+        generations_dir.join("g00000000000000000000000000000002-1/notes.txt"),
+        b"no receipt",
+    )
+    .unwrap();
+
+    let mut installed = Vec::new();
+    for index in 1..=5 {
+        installed.push(install(
+            &layout,
+            &format!("{index}.0.0"),
+            format!("payload-{index}").as_bytes(),
+            &["demo"],
+        ));
+    }
+
+    assert!(!generations_dir.join(&installed[0].generation).exists());
+    assert!(!generations_dir.join(&installed[1].generation).exists());
+    assert!(generations_dir.join(&installed[2].generation).is_dir());
+    assert!(generations_dir.join(&installed[3].generation).is_dir());
+    assert!(generations_dir.join(&installed[4].generation).is_dir());
+    assert_eq!(
+        fs::read(outside_target.join("precious.txt")).unwrap(),
+        b"keep"
+    );
+    assert!(
+        generations_dir
+            .join("g00000000000000000000000000000001-1")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        fs::read(generations_dir.join("g00000000000000000000000000000002-1/notes.txt")).unwrap(),
+        b"no receipt"
+    );
+    assert_eq!(
+        fs::read(generations_dir.join("notes.txt")).unwrap(),
+        b"keep"
+    );
+    assert_eq!(
+        fs::read(generations_dir.join("user notes/data")).unwrap(),
+        b"keep data"
+    );
+    assert_eq!(
+        fs::read_link(generations_dir.join("user-link")).unwrap(),
+        std::path::Path::new("/missing-user-target")
+    );
+
+    assert_eq!(
+        lifecycle::rollback(&layout, "demo").unwrap().generation,
+        installed[3].generation
+    );
+    assert_eq!(
+        lifecycle::rollback(&layout, "demo").unwrap().generation,
+        installed[2].generation
+    );
+    assert!(lifecycle::rollback(&layout, "demo").is_err());
+
+    // Uninstall retains historical generations on disk.
+    lifecycle::uninstall(&layout, "demo").unwrap();
+    assert!(generations_dir.join(&installed[2].generation).is_dir());
+    assert!(generations_dir.join(&installed[3].generation).is_dir());
+    assert!(generations_dir.join(&installed[4].generation).is_dir());
+}

@@ -1,0 +1,151 @@
+name: Release Bottles
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to bottle (for example, v0.3.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-bottles-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build bottle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-15
+          - macos-26
+          - macos-15-intel
+          - macos-26-intel
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Validate release tag and formula alignment
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          grep -Fq "/archive/refs/tags/${TAG}.tar.gz" Formula/clim.rb
+
+      - name: Build, test, and package Homebrew bottle
+        env:
+          TAG: ${{ inputs.tag }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: |
+          set -euo pipefail
+          TAP_DIR="$(brew --repository)/Library/Taps/yang-wang11/homebrew-clim"
+          mkdir -p "$(dirname "$TAP_DIR")"
+          rm -rf "$TAP_DIR"
+          ln -s "$GITHUB_WORKSPACE" "$TAP_DIR"
+
+          brew install --build-bottle yang-wang11/clim/clim
+          brew test yang-wang11/clim/clim
+
+          mkdir -p bottles
+          (
+            cd bottles
+            brew bottle \
+              --no-rebuild \
+              --json \
+              --root-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" \
+              yang-wang11/clim/clim
+            for archive in clim--*.bottle.tar.gz; do
+              mv "$archive" "${archive/--/-}"
+            done
+          )
+          ls -la bottles
+
+      - name: Upload bottle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: bottle-${{ matrix.os }}
+          path: bottles/*
+          if-no-files-found: error
+
+  publish:
+    name: Upload bottles and update formula
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Re-validate release tag and formula alignment
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          grep -Fq "/archive/refs/tags/${TAG}.tar.gz" Formula/clim.rb
+
+      - name: Download bottle artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bottle-*
+          path: bottles
+          merge-multiple: true
+
+      - name: Merge bottle block into formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          TAP_DIR="$(brew --repository)/Library/Taps/yang-wang11/homebrew-clim"
+          mkdir -p "$(dirname "$TAP_DIR")"
+          rm -rf "$TAP_DIR"
+          ln -s "$GITHUB_WORKSPACE" "$TAP_DIR"
+
+          brew bottle --merge --write --no-commit bottles/*.bottle.json
+          brew ruby -- -c Formula/clim.rb
+          git diff Formula/clim.rb
+
+      - name: Upload bottles to GitHub Release
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" bottles/*.bottle.tar.gz --clobber
+
+      - name: Commit and push updated formula
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet Formula/clim.rb; then
+            echo "Formula bottle block unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/clim.rb
+          git commit -m "build: add ${TAG} Homebrew bottles"
+          git push origin HEAD:main

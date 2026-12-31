@@ -4,7 +4,7 @@
 
 发布链路：**源码版本 → Git tag / GitHub Release → tap 中的 Formula → 用户升级**。只发布 tag 不会让 Homebrew 自动获得新版本。
 
-公共仓库为 **`yang-wang11/homebrew-clim`**，源码与 `Formula/clim.rb` 共用这个仓库；Homebrew tap 名仍是 **`yang-wang11/clim`**。首个稳定版本为 [0.2.0](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0)。下文示例使用此版本；以后发布须使用对应的新版本、tag 和真实摘要。没有自动发布工作流或预编译包发布。
+公共仓库为 **`yang-wang11/homebrew-clim`**，源码与 `Formula/clim.rb` 共用这个仓库；Homebrew tap 名仍是 **`yang-wang11/clim`**。GitHub Actions 在 push 和 PR 时运行 macOS CI（`.github/workflows/ci.yml`），并提供手动触发的 bottle 工作流（`.github/workflows/release-bottles.yml`），用于构建 macOS bottles [预编译包]、上传到 GitHub Release 并将 `bottle do` 块合并回 `Formula/clim.rb`。每次发布必须使用独立的不可移动版本 tag 和真实归档 SHA-256。
 
 ### 明确授权的 0.2.0 替换
 

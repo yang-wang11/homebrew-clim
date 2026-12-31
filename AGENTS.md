@@ -40,14 +40,31 @@
   Python/Node path for uv/pnpm only; omission preserves old serialized intent and
   defaults. Fixed paths never fall back. Opt-in `runtime: {policy: latest-compatible}`
   / `register --runtime-policy latest-compatible` freezes up to eight existing
-  candidates; only initial installer runtime incompatibility permits another try.
+  candidates (scanning PATH directories including large directories and sibling
+  Homebrew `opt/{node@,python@3}*/bin` keg-only paths when `candidates` is omitted);
+  only initial installer runtime incompatibility permits another try.
   Keep a shared five-minute installer budget, fresh generations and actual winning
   receipt inputs; updates may reuse a verified matching lower candidate after newer
-  ones fail. Never download runtimes or alter shared defaults/configuration intent.
+  ones fail. Failed candidate/preparation generations are cleaned up, and activation
+  retains the active generation plus up to two earlier managed rollback generations
+  without touching non-generation user files. Never download runtimes or alter
+  shared defaults/configuration intent.
   Child failures expose only fixed diagnostic categories, not child output.
+- `register <id> --update` updates an existing registration in place without
+  changing its backend or dropping omitted fields (including `allow_builds`);
+  `--clear-runtime` removes a tool's runtime override/policy. Changing a Bash
+  script's URL or digest resets trust unless `--allow-script` is passed again.
 - `install --list [id]` is read-only before initialization, without locks, recovery,
   registry requests or runtime probes. Show recorded installation/version/runtime;
   default output is a table and `--json` is structured. Reject `--all` in this mode.
+- Default stdout for `list`, `status`, `install`, and `update` is human-readable
+  tables/reports, and batch `install`/`update` emit coordinator-only progress lines
+  on stderr; `--json` always emits compact structured JSON with no stderr progress.
+- `binary` supports `raw`, `tar`, `tar-gz`, and bounded `zip` archives (rejecting
+  symlinks, special modes, encrypted entries, traversal, and oversized expansion).
+- Repository is MIT-licensed (`LICENSE`), ignores `.DS_Store`, and includes macOS
+  CI (`.github/workflows/ci.yml`) plus manual Homebrew bottle publishing
+  (`.github/workflows/release-bottles.yml`).
 - Configuration/state use strict YAML. Personal state is ignored; examples are
   trackable. `tools.yaml` is intent, `receipt.yaml`/`current` are installed facts,
     and `installed.yaml` is a rebuildable index. Preserve unknown user files/data.

@@ -35,7 +35,7 @@ If you do not want to create a command entry, replace `clim` in the examples bel
 
 | CLI distribution | Backend | Preparation |
 | --- | --- | --- |
-| Executable file, tar, or tar.gz for the current platform | `binary` | No language toolchain required; use this for Go/Rust tools with suitable release artifacts too |
+| Executable file, tar, tar.gz, or zip for the current platform | `binary` | No language toolchain required; use this for Go/Rust tools with suitable release artifacts too |
 | Python CLI package | `uv` | Run `setup uv` to install the manager; Python is also required |
 | Node.js CLI package | `pnpm` | Run `setup pnpm` to install the manager; Node is also required |
 | HTTPS Bash installer | `bash` | `/bin/bash`, installer review and explicit execution permission; registration pins the digest automatically |
@@ -98,7 +98,7 @@ Choose these three names independently:
 - Bash: `TARGET` is a file path relative to the installation generation. It must stay inside that generation. Do not use an absolute path, `~/cli/bin`, or a shell command string.
 - Supplying any `--command` replaces the default export set. Repeat it for every command you want, including the original command if you also need it. Export names must be unique across registrations; `clim` is reserved. `--command NAME` is shorthand for `NAME=NAME`, not executable discovery.
 - `register` requires initialized configuration, but does not require the package to be installed. Use `clim setup binary` for initialization without manager downloads, or prepare the selected backend as below. Registration does not check that the declared executable exists; installation does. It does not add `<root>/bin` to PATH; a same-named command elsewhere on PATH is not proof that clim installed it.
-- Register a new ID once. For an existing ID, inspect `clim list <id>`, edit that entry in `tools.yaml` while preserving other entries, then preview and install/update. Do not unregister an installed tool just to change its package or exports.
+- Register a new ID once. For an existing ID, inspect `clim list <id>`, update it in place with `clim register <id> --update ...` (or edit that entry in `tools.yaml` while preserving other entries), then preview and install/update. Do not unregister an installed tool just to change its package, version, runtime, or exports.
 - `--version` defaults to `latest`; uv/pnpm also accept an exact package version. Do not pass an `npm install` or `pip install` command string, or their global-install flags, to clim.
 
 #### uv: register Python CLI packages
@@ -141,7 +141,7 @@ clim register graphify --backend uv --package graphifyy \
   --runtime /opt/homebrew/bin/python3.13
 ```
 
-For an already registered ID, edit its existing entry in `~/cli/tools.yaml` instead of registering it again or changing the uv backend's default for every tool:
+For an already registered ID, update it in place with `clim register graphify --update --runtime /opt/homebrew/bin/python3.13` (or `--runtime-policy latest-compatible`, or `--clear-runtime` to return to the backend default), or edit its existing entry in `~/cli/tools.yaml` instead of registering it again or changing the uv backend's default for every tool:
 
 ```yaml
 graphify:
@@ -175,7 +175,12 @@ clim register ruff --backend uv --runtime-policy latest-compatible
 clim register prettier --backend pnpm --runtime-policy latest-compatible
 ```
 
-`--runtime-policy` and `--runtime` are mutually exclusive. For existing IDs, edit only their `runtime` field in `tools.yaml`:
+`--runtime-policy` and `--runtime` are mutually exclusive. For existing IDs, update them in place with `clim register <id> --update` (preserving omitted fields such as `allow_builds`; changing a Bash URL/digest resets `--allow-script` trust) or edit their `runtime` field in `tools.yaml`:
+
+```sh
+clim register graphify --update --runtime-policy latest-compatible
+clim register graphify --update --clear-runtime
+```
 
 ```yaml
 runtime:
@@ -186,9 +191,9 @@ runtime:
     - /opt/homebrew/bin/python3.13
 ```
 
-For pnpm, supply Node paths instead. Omit `candidates` to discover the current/configured runtime and versioned Python/Node entries in bounded PATH directories. Discovery is limited to 32 probes and retains at most eight distinct candidates, newest numeric release first; final releases precede prereleases of the same release. It is not an exhaustive scan of all runtime installations. Explicit inventories must contain 1–32 paths; unavailable candidates are skipped, not downloaded.
+For pnpm, supply Node paths instead. Omit `candidates` to discover the current/configured runtime, versioned Python/Node entries in bounded `PATH` directories (including large directories such as `/opt/homebrew/bin`), and sibling Homebrew keg-only `opt/{node@,python@3}*/bin` directories. Discovery deduplicates paths before probing up to 32 paths and retains at most eight distinct candidates, newest numeric release first; final releases precede prereleases of the same release. It is not an exhaustive scan of all runtime installations. Explicit inventories must contain 1–32 paths; unavailable candidates are skipped, not downloaded.
 
-Installation resolves the target package version once, freezes runtime identities, and tries fresh isolated generations with a shared five-minute installer budget. Only an initial uv Python/wheel or pnpm Node-engine incompatibility permits another candidate. Network, access, unknown, integrity, export and authorized-build failures stop that tool immediately. Build permissions stay unchanged. The ten shared tool workers and serial activation remain in force.
+Installation resolves the target package version once, freezes runtime identities, and tries fresh isolated generations with a shared five-minute installer budget. Failed candidate or installation generations are cleaned up automatically, and activation retains the active generation plus up to two earlier managed rollback generations while preserving any non-generation user files. Only an initial uv Python/wheel or pnpm Node-engine incompatibility permits another candidate. Network, access, unknown, integrity, export and authorized-build failures stop that tool immediately. Build permissions stay unchanged. The ten shared tool workers and serial activation remain in force.
 
 `install`, `update --all` and setup's tool phase use this policy. `update <id>` still skips missing or pinned tools. Every applicable update reassesses newer candidates, even for the same package version; verified matching installations can be reused after newer candidates fail compatibility. New package versions are rechecked. Only successful installation/export verification activates the new receipt; failure preserves the old installation. Rollback uses its retained runtime identity, not today's preferred version. Installation checks do not prove all third-party command behavior.
 
@@ -281,7 +286,7 @@ clim unregister ruff
 | --- | --- |
 | `setup [backend]` | Create directories, prepare default uv/pnpm and install every registration; explicit backends only prepare that backend, `setup binary` only initializes; optional program paths or bootstrap manifest |
 | `status` | Read-only dependency versions, paths, configuration and backend readiness; no initialization required |
-| `register <id> ...` | Register without installing; uv/pnpm default package and command to ID, binary/bash need command targets |
+| `register <id> ...` | Register without installing; add `--update` to edit an existing registration in place (`--clear-runtime` removes a runtime override/policy); uv/pnpm default package and command to ID, binary/bash need command targets |
 | `install <id> / --all` | Prepare a new generation and activate after verification; also supports reinstallation |
 | `install <id> / --all --dry-run` | Resolve and report installed/target versions without installing or persistent writes |
 | `install --list [id]` | Read-only table of registrations, installation status/version and recorded runtime; `--json` for structured rows |
@@ -307,7 +312,7 @@ Installation previews report pending manager-publication or installation transac
 
 The old `init`, `check`, `info`, and `doctor` entries were removed; use `setup binary`, `install --dry-run`, `list <id>`, and `status --verify`, respectively. Configuration and receipts need no migration; scripts calling old commands must be updated.
 
-To pin a version, edit the tool's `version` in `tools.yaml` to a quoted exact version, then run `install <id> --dry-run` and `install <id>`, or use `update --all` to apply configuration in bulk. Only single-tool `update <id>` skips pinned tools. Set it back to `"latest"` to resume latest-version selection. There are no separate `pin` / `unpin` commands.
+To pin a version, run `clim register <id> --update --version <exact-version>` (or edit the tool's `version` in `tools.yaml` to a quoted exact version), then run `install <id> --dry-run` and `install <id>`, or use `update --all` to apply configuration in bulk. Only single-tool `update <id>` skips pinned tools. Set it back to `"latest"` to resume latest-version selection. There are no separate `pin` / `unpin` commands.
 
 ### 5. Global options and separate management roots
 
@@ -315,7 +320,7 @@ To pin a version, edit the tool's `version` in `tools.yaml` to a quoted exact ve
 | --- | --- |
 | `--root <path>` | Management directory; defaults to `$HOME/cli`, not the current working directory |
 | `--dry-run` | Preview without persistent writes or executing installation artifacts; may read network metadata |
-| `--json` | Compact JSON for automation; normal output is indented JSON, except the `install --list` table |
+| `--json` | Compact JSON for automation (no stderr progress lines); normal output uses human-readable tables/reports for `list`, `status`, `install`, and `update` (with stderr progress on batches) and indented JSON for other commands |
 
 ```sh
 # Keep testing separate from ~/cli; pass the same --root to subsequent commands.
@@ -405,7 +410,7 @@ Example pnpm build permission: `allow_builds: [{package: "example-plugin", versi
 
 ### Binary source configuration
 
-These snippets replace a binary tool's `source` field. URLs and all-zero digests are placeholders, **not ready for real installation**. YAML formats are `raw`, `tar`, and `tar-gz`.
+These snippets replace a binary tool's `source` field. URLs and all-zero digests are placeholders, **not ready for real installation**. YAML formats are `raw`, `tar`, `tar-gz`, and `zip`.
 
 **Direct URL:** requires a previously verified 64-character hexadecimal SHA-256.
 
@@ -457,7 +462,7 @@ source:
 - `repo` is `owner/name`; V1 uses github.com, not enterprise instances.
 - Template variables: `{tag}` preserves the original tag; `{version}` removes leading `v`; `{os}` is `darwin`; `{arch}` is `arm64` or `amd64`. This is not a glob: exactly one asset name must match.
 - `"latest"` follows upstream stable-release selection, not necessarily the highest semantic version. Pin the complete tag, such as `"v1.2.3"`.
-- The asset filename determines raw/tar/tar.gz. Zip, source compilation, and automatic cross-architecture execution are unsupported.
+- The asset filename determines `raw`/`tar`/`tar-gz`/`zip` (bounded extraction rejects symlinks, encrypted entries, special Unix modes, traversal paths, and oversized expansion). Source compilation and automatic cross-architecture execution are unsupported.
 - Supply `sha256` when upstream lacks SHA-256. If both exist, they must agree. Explicit digests do not automatically change with new versions.
 
 ### `bootstrap.yaml`
@@ -666,7 +671,7 @@ Archive limits: 256 MiB downloaded, 512 MiB total expanded data, 10,000 raw entr
 
 Network metadata defaults to 2 MiB. PyPI's latest-version endpoint also includes every historical distribution, so only that endpoint permits up to 16 MiB; fixed Python versions still use the 2 MiB release-specific endpoint. pnpm queries one version through the registry's `/<package>/latest` or `/<package>/<version>` endpoint, retaining exact-version matching and `dist.integrity` checks. Archive limits and HTTPS/digest validation are unchanged.
 
-Previews may read metadata and existing environment versions but do not download/execute installation artifacts or write persistent state. Failed generations may be retained for investigation; V1 has no automatic cleanup.
+Previews may read metadata and existing environment versions but do not download/execute installation artifacts or write persistent state. Failed partial generation directories are removed automatically, and successful activation retains the active generation plus up to two earlier managed rollback generations while leaving non-generation files untouched.
 
 Known minor limitation: `uninstall --dry-run` and `rollback --dry-run` report plans without full ownership/history feasibility checks. Real operations still perform strict checks and may refuse.
 

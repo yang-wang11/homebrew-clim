@@ -35,7 +35,7 @@ clim --version
 
 | CLI 发布形式 | 后端 | 先准备什么 |
 | --- | --- | --- |
-| 当前平台可运行的文件、tar 或 tar.gz | `binary` | 不需要语言工具链；Go/Rust 工具有发行文件时也走此后端 |
+| 当前平台可运行的文件、tar、tar.gz 或 zip | `binary` | 不需要语言工具链；Go/Rust 工具有发行文件时也走此后端 |
 | Python CLI 包 | `uv` | 执行 `setup uv` 安装管理器；另需可用的 Python |
 | Node.js CLI 包 | `pnpm` | 执行 `setup pnpm` 安装管理器；另需可用的 Node |
 | HTTPS Bash 安装脚本 | `bash` | `/bin/bash`、脚本审核与明确执行许可；注册自动固定摘要 |
@@ -98,7 +98,7 @@ uv/pnpm 默认用 ID 作为包名和命令名；仅在包名不同、使用 scop
 - Bash：`TARGET` 是相对于安装代次的文件路径，目标必须留在该代内。不要填写绝对路径、`~/cli/bin` 或整段 Shell 命令。
 - 提供任意一个 `--command` 就会替换默认导出集合。多个命令需要分别重复指定；若别名和原命令都需要，两者都要列出。所有注册项的公共命令名必须唯一，`clim` 为保留名。`--command NAME` 只是 `NAME=NAME` 的简写，不会自动查找可执行文件。
 - `register` 要求配置已初始化，但不要求包已经安装。仅初始化、不下载管理器可用 `clim setup binary`，也可按下文准备指定后端。注册不检查声明的可执行文件是否存在，安装时才检查。它也不会把 `<root>/bin` 加入 PATH；PATH 中其他同名命令不证明 clim 已完成安装。
-- 新 ID 只注册一次。已有 ID 先用 `clim list <id>` 检查，再编辑 `tools.yaml` 中对应条目，保留其他项，最后预览并安装/更新。不要仅为修改包名或导出命令就注销已安装工具。
+- 新 ID 只注册一次。已有 ID 先用 `clim list <id>` 检查，再用 `clim register <id> --update ...` 原地修改（或编辑 `tools.yaml` 中对应条目并保留其他项），最后预览并安装/更新。不要仅为修改包名、版本、运行时或导出命令就注销已安装工具。
 - `--version` 默认为 `latest`；uv/pnpm 也支持精确包版本。不要把 `npm install`、`pip install` 整段命令或其全局安装参数传给 clim。
 
 #### uv：注册 Python CLI 包
@@ -141,7 +141,7 @@ clim register graphify --backend uv --package graphifyy \
   --runtime /opt/homebrew/bin/python3.13
 ```
 
-对于已注册 ID，编辑 `~/cli/tools.yaml` 中的现有条目，不要重复注册，也不要为一个工具修改所有 uv 工具的默认解释器：
+对于已注册 ID，可用 `clim register graphify --update --runtime /opt/homebrew/bin/python3.13` 原地更新（也可用 `--runtime-policy latest-compatible`，或用 `--clear-runtime` 恢复后端默认运行时），也可以直接编辑 `~/cli/tools.yaml` 中的现有条目，不要重复注册，也不要为一个工具修改所有 uv 工具的默认解释器：
 
 ```yaml
 graphify:
@@ -175,7 +175,12 @@ clim register ruff --backend uv --runtime-policy latest-compatible
 clim register prettier --backend pnpm --runtime-policy latest-compatible
 ```
 
-`--runtime-policy` 与 `--runtime` 互斥。已有 ID 只编辑 `tools.yaml` 中的 `runtime` 字段：
+`--runtime-policy` 与 `--runtime` 互斥。已有 ID 可用 `clim register <id> --update` 原地更新（保留未指定字段如 `allow_builds`；更改 Bash 脚本 URL 或摘要会重置 `--allow-script` 信任授权），或编辑 `tools.yaml` 中的 `runtime` 字段：
+
+```sh
+clim register graphify --update --runtime-policy latest-compatible
+clim register graphify --update --clear-runtime
+```
 
 ```yaml
 runtime:
@@ -186,9 +191,9 @@ runtime:
     - /opt/homebrew/bin/python3.13
 ```
 
-pnpm 改为 Node 路径。省略 `candidates` 时，从当前/已配置运行时及有限的 PATH 目录发现带版本的 Python/Node 命令。最多探测 32 个路径，保留最多 8 个不同候选，按数字版本从新到旧排序；同一版本的正式版优先于预发布版。这不是全盘扫描全部运行时。显式清单须包含 1–32 个路径；不可用的候选会跳过，不会下载。
+pnpm 改为 Node 路径。省略 `candidates` 时，从当前/已配置运行时、有限的 `PATH` 目录（覆盖 `/opt/homebrew/bin` 等大型目录）以及同级 Homebrew keg-only [独立版本] 目录 `opt/{node@,python@3}*/bin` 中发现带版本的 Python/Node 命令。发现阶段会先去重再最多探测 32 个路径，保留最多 8 个不同候选，按数字版本从新到旧排序；同一版本的正式版优先于预发布版。这不是全盘扫描全部运行时。显式清单须包含 1–32 个路径；不可用的候选会跳过，不会下载。
 
-安装只解析一次目标包版本，冻结运行时身份，再逐个使用独立新代次尝试；共用五分钟安装器执行预算。只有首次 uv Python/轮子包或 pnpm Node 版本不兼容错误允许尝试下一个候选。网络、访问、未知、完整性、导出及已授权构建失败立即停止该工具。构建权限不变，仍共用最多十个工具任务并串行激活。
+安装只解析一次目标包版本，冻结运行时身份，再逐个使用独立新代次尝试；共用五分钟安装器执行预算。失败的候选或安装代次会自动清理，激活新代次时仅保留当前活跃代次及最多两个较早的受管回滚代次，不触碰非受管用户文件。只有首次 uv Python/轮子包或 pnpm Node 版本不兼容错误允许尝试下一个候选。网络、访问、未知、完整性、导出及已授权构建失败立即停止该工具。构建权限不变，仍共用最多十个工具任务并串行激活。
 
 `install`、`update --all` 和 setup 的工具阶段使用该策略。`update <id>` 仍跳过缺失或固定版本的工具。每次适用更新都会重新评估新候选，即使包版本相同；新候选不兼容后，可复用已验证且匹配的旧安装。新包版本重新检查。只有安装与导出验证成功才激活新记录；失败保留旧安装。回滚使用保留记录的原运行时，不使用今天的首选版本。安装验证不保证第三方命令的所有功能正常。
 
@@ -281,7 +286,7 @@ clim unregister ruff
 | --- | --- |
 | `setup [backend]` | 创建目录、准备默认 uv/pnpm 并安装全部注册项；显式后端只准备该后端，`setup binary` 只初始化；可选程序路径或 bootstrap 清单 |
 | `status` | 只读报告依赖版本、路径、配置和后端就绪情况；无需初始化 |
-| `register <id> ...` | 新增注册，不安装；uv/pnpm 默认包名和命令名为 ID，binary/bash 需命令目标 |
+| `register <id> ...` | 新增注册，不安装；加 `--update` 可原地编辑已有注册项（`--clear-runtime` 清除运行时覆盖/策略）；uv/pnpm 默认包名和命令名为 ID，binary/bash 需命令目标 |
 | `install <id> / --all` | 按配置准备新代，验证后激活；可用于重新安装 |
 | `install <id> / --all --dry-run` | 解析目标并报告当前/目标版本，不执行安装、不写持久状态 |
 | `install --list [id]` | 只读表格显示注册项、安装状态/版本与记录的运行时；`--json` 输出结构化行 |
@@ -307,7 +312,7 @@ clim unregister ruff
 
 旧入口 `init`、`check`、`info`、`doctor` 已移除，分别改用 `setup binary`、`install --dry-run`、`list <id>`、`status --verify`。配置和安装记录无需迁移；调用旧命令的脚本需要更新。
 
-固定版本：把 `tools.yaml` 对应工具的 `version` 改为带引号的精确版本，再执行 `install <id> --dry-run` 和 `install <id>`，或使用 `update --all` 批量应用配置。只有单项 `update <id>` 会跳过固定版本；恢复最新版本选择则改回 `"latest"`。没有单独的 `pin` / `unpin` 命令。
+固定版本：运行 `clim register <id> --update --version <exact-version>`（或把 `tools.yaml` 对应工具的 `version` 改为带引号的精确版本），再执行 `install <id> --dry-run` 和 `install <id>`，或使用 `update --all` 批量应用配置。只有单项 `update <id>` 会跳过固定版本；恢复最新版本选择则改回 `"latest"`。没有单独的 `pin` / `unpin` 命令。
 
 ### 5. 全局选项与独立管理目录
 
@@ -315,7 +320,7 @@ clim unregister ruff
 | --- | --- |
 | `--root <path>` | 指定管理目录；默认 `$HOME/cli`，不会自动读取当前目录的配置 |
 | `--dry-run` | 预览，不写持久状态、不执行安装产物；仍可能读取网络元数据 |
-| `--json` | 输出紧凑 JSON，适合自动化；普通输出为缩进 JSON，`install --list` 默认表格除外 |
+| `--json` | 输出紧凑 JSON，适合自动化（且不在 stderr 输出进度）；普通模式下 `list`、`status`、`install`、`update` 输出易读表格/报告（批量运行时在 stderr 输出进度），其余命令输出缩进 JSON |
 
 ```sh
 # 测试目录独立于默认 ~/cli；后续命令都要继续传同一个 --root。
@@ -405,7 +410,7 @@ pnpm 的构建许可示例为 `allow_builds: [{package: "example-plugin", versio
 
 ### Binary 来源配置
 
-以下片段替换 binary 工具的 `source` 字段；URL 和全零摘要是占位值，**不可直接用于真实安装**。YAML 中格式为 `raw`、`tar` 或 `tar-gz`。
+以下片段替换 binary 工具的 `source` 字段；URL 和全零摘要是占位值，**不可直接用于真实安装**。YAML 中格式为 `raw`、`tar`、`tar-gz` 或 `zip`。
 
 **直接 URL**：需要事先核验的 64 位十六进制 SHA-256。
 
@@ -457,7 +462,7 @@ source:
 - `repo` 为 `owner/name`；V1 使用 github.com，不配置企业实例。
 - 模板变量：`{tag}` 是原始 tag，`{version}` 去掉开头的 `v`，`{os}` 为 `darwin`，`{arch}` 为 `arm64` 或 `amd64`。不是 glob [通配模式]，必须唯一匹配资产名称。
 - `"latest"` 按上游正式 release 策略选择，不承诺最高语义版本。固定版本须填写完整 tag，例如 `"v1.2.3"`。
-- 根据资产名识别 raw/tar/tar.gz；不支持 zip、源码编译或自动跨架构运行。
+- 根据资产名识别 `raw`/`tar`/`tar-gz`/`zip`（有界解压拒绝符号链接、加密条目、特殊 Unix 模式、路径穿越与超限膨胀）；不支持源码编译或自动跨架构运行。
 - 上游无 SHA-256 时必须显式提供 `sha256`；若两者都有则必须一致。显式摘要不会随新版本自动更新。
 
 ### `bootstrap.yaml`
@@ -666,7 +671,7 @@ root 解析符号链接后仍不得为文件系统根目录 `/`，普通目录�
 
 网络元数据默认最多 2 MiB。PyPI 的最新版本接口还包含全部历史发行物，因此仅该接口允许最多 16 MiB；固定 Python 版本仍使用 2 MiB 的单版本接口。pnpm 通过注册表的 `/<package>/latest` 或 `/<package>/<version>` 查询单版本，保留精确版本匹配和 `dist.integrity` 检查。不扩大归档限制或改变 HTTPS/摘要校验。
 
-预览可读取网络元数据和已有环境版本，但不下载/执行安装产物，不写持久状态。失败代次可能保留用于调查；V1 暂无自动清理功能。
+预览可读取网络元数据和已有环境版本，但不下载/执行安装产物，不写持久状态。失败的不完整代次目录会自动清理；成功激活后默认保留当前代次和最多两个较早的受管回滚代次，不触碰无关文件或目录。
 
 已知次要限制：`uninstall --dry-run` 与 `rollback --dry-run` 目前仅展示计划，不执行完整所有权/历史代次预检；真实执行仍严格检查并可能拒绝。
 

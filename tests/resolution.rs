@@ -151,3 +151,66 @@ fn pnpm_version_manifest_remains_bounded() {
     let error = resolve(&package(Backend::Pnpm, "prettier", "latest"), &transport).unwrap_err();
     assert!(format!("{error:#}").contains("size limit"));
 }
+
+#[test]
+fn resolves_zip_assets_from_github_releases_and_metadata() {
+    let binary = |source: Source| Tool {
+        runtime: None,
+        backend: Backend::Binary,
+        version: "latest".into(),
+        package: None,
+        source: Some(source),
+        commands: BTreeMap::from([("demo".into(), "demo".into())]),
+        allow_builds: vec![],
+    };
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "amd64"
+    };
+    let name = format!("demo-v1.2.3-darwin-{arch}.zip");
+    let digest = "b".repeat(64);
+    let release = serde_json::json!({
+        "tag_name": "v1.2.3",
+        "draft": false,
+        "prerelease": false,
+        "assets": [{
+            "name": name,
+            "browser_download_url": "https://github.com/acme/demo/releases/download/v1.2.3/demo.zip",
+            "digest": format!("sha256:{digest}")
+        }]
+    });
+    let resolved = resolve(
+        &binary(Source::GithubRelease {
+            repo: "acme/demo".into(),
+            asset_template: "demo-{tag}-{os}-{arch}.zip".into(),
+            sha256: None,
+        }),
+        &registry(
+            "https://api.github.com/repos/acme/demo/releases/latest",
+            release,
+            true,
+        ),
+    )
+    .unwrap();
+    assert_eq!(resolved.format, Some(clim::config::Format::Zip));
+
+    let metadata = serde_json::json!({
+        "version": "1.2.3",
+        "artifacts": {
+            format!("darwin-{arch}"): {
+                "url": "https://example.org/demo.zip",
+                "sha256": digest,
+                "format": "zip"
+            }
+        }
+    });
+    let resolved = resolve(
+        &binary(Source::Metadata {
+            url: "https://example.org/latest.json".into(),
+        }),
+        &registry("https://example.org/latest.json", metadata, true),
+    )
+    .unwrap();
+    assert_eq!(resolved.format, Some(clim::config::Format::Zip));
+}

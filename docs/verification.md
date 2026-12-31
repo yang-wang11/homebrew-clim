@@ -7,6 +7,38 @@ they are not assertions about today's CLI or filesystem. Use the
 [core design](superpowers/specs/2026-12-27-clim-v1-design.md) and
 [runtime policy design](superpowers/specs/2026-12-28-runtime-policy-design.md) for contracts.
 
+## 0.3.0 source checks (2026-12-31)
+
+- Fresh source verification passed all four required gates: `cargo fmt --check`,
+  `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`
+  (**199 passed, 0 failed across 21 test targets**), and
+  `cargo build --release --locked`.
+- New behavior verified test-first:
+  - Bounded `.zip` extraction (`Format::Zip`, `zip` v9.10.1 with `deflate-flate2`)
+    enforcing entry count, expanded size, UTF-8 names, duplicate entry rejection,
+    symlink/encrypted/non-regular mode rejection, and normalized executable bits,
+    plus `.zip` auto-detection in GitHub Release and metadata resolution.
+  - Human-readable default stdout tables/reports for `list`, `status`, `install`,
+    and `update`, coordinator-only stderr progress lines during batch runs, and
+    unchanged `--json` stdout without stderr progress.
+  - `src/cli.rs` split into focused submodules (`register`, `status`, `batch`,
+    `render`, `setup_tests`) while keeping the 10-subcommand contract.
+  - Large `PATH` directory runtime discovery past 512 entries, sibling Homebrew
+    keg-only `opt/{node@,python@3}*/bin` discovery, failed partial generation
+    cleanup, active + 2 rollback generation pruning preserving user files, and
+    in-place `clim register <id> --update` / `--clear-runtime`.
+  - Repository `LICENSE` (MIT), `.DS_Store` ignore rule in `.gitignore`, and
+    GitHub Actions workflows (`.github/workflows/ci.yml` and
+    `.github/workflows/release-bottles.yml`, YAML syntax validated).
+- An independent read-only review caught `list <id>` source kind rendering,
+  duplicate ZIP entry checks, strict UTF-8 ZIP filename decoding, upfront ZIP
+  entry size checks, and `release-bottles.yml` concurrency and publish ordering;
+  all findings were fixed with regression tests before tagging.
+- A dedicated credential scanner (`gitleaks`/`trufflehog`) is not installed on
+  this workstation; targeted pattern checks on the diff found no credentials or
+  private user paths. Real `v0.3.0` tag archive SHA-256 verification and the
+  follow-up `Formula/clim.rb` update are recorded in the packaging commit.
+
 ## Approved 0.2.0 replacement
 
 The owner approved pushing all current changes and replacing only the earlier

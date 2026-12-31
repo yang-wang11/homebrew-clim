@@ -21,6 +21,7 @@ pub enum Format {
     Raw,
     Tar,
     TarGz,
+    Zip,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -94,7 +94,7 @@ fn herdr_registration_defaults_are_exact_and_explicit_options_win() {
         ],
     ));
     let details: serde_json::Value =
-        serde_json::from_str(&success(run(&root, &["list", "herdr"]))).unwrap();
+        serde_json::from_str(&success(run(&root, &["list", "herdr", "--json"]))).unwrap();
     assert_eq!(
         details["registration"]["commands"]["herdr"],
         "payload/bin/herdr"
@@ -122,7 +122,7 @@ fn herdr_registration_defaults_are_exact_and_explicit_options_win() {
         ],
     ));
     let details: serde_json::Value =
-        serde_json::from_str(&success(run(&root, &["list", "alias"]))).unwrap();
+        serde_json::from_str(&success(run(&root, &["list", "alias", "--json"]))).unwrap();
     assert_eq!(
         details["registration"]["commands"],
         serde_json::json!({"alias":"payload/custom/herdr"})
@@ -927,10 +927,20 @@ fn status_displays_full_config_path_for_default_and_relative_roots() {
                 if json {
                     command.arg("--json");
                 }
-                let value: serde_json::Value =
-                    serde_json::from_str(&success(command.output().unwrap())).unwrap();
-                assert_eq!(value["config_file"].as_str(), config.to_str());
-                assert_eq!(value["initialized"], initialized);
+                let stdout = success(command.output().unwrap());
+                if json {
+                    let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+                    assert_eq!(value["config_file"].as_str(), config.to_str());
+                    assert_eq!(value["initialized"], initialized);
+                } else {
+                    assert!(!stdout.trim_start().starts_with('{'));
+                    assert!(stdout.contains(config.to_str().unwrap()));
+                    assert!(stdout.contains(if initialized {
+                        "Initialized: yes"
+                    } else {
+                        "Initialized: no"
+                    }));
+                }
                 assert_eq!(fs::read(&config).ok(), original);
                 assert_eq!(root.exists(), initialized);
                 assert!(!tmp.path().join(".local").exists());

@@ -4,7 +4,7 @@
 
 `Formula/clim.rb` 只安装 **clim 本身**，不增加 brew 工具后端。要求 macOS；Homebrew 提供构建所需的 Rust，Cargo 使用锁文件构建。
 
-**公共仓库为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`；tap 名为 `yang-wang11/clim`。** 稳定版 0.2.0 从固定版本的 `v0.2.0` 源码归档构建，使用真实 SHA-256。所有者明确批准替换原来的 0.2.0，Homebrew `revision 1` 区分替换后的版本用于升级；可选 HEAD 安装从 `main` 构建。两者均不提供预编译包。
+**公共仓库为 `yang-wang11/homebrew-clim`，同时存放源码和 `Formula/clim.rb`；tap 名为 `yang-wang11/clim`。** 稳定版 0.3.0（MIT 协议）使用不可移动的 `v0.3.0` 源码归档与真实 SHA-256，并支持通过 `.github/workflows/release-bottles.yml` 构建和发布 macOS bottles [预编译包]。可选 HEAD 安装从 `main` 源码构建。
 
 ## 安装
 

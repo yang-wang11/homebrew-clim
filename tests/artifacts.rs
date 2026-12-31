@@ -191,3 +191,169 @@ fn gzip_expansion_limit_includes_non_file_data() {
     let error = unpack(&bytes, Format::TarGz, tmp.path()).unwrap_err();
     assert!(format!("{error:#}").contains("expanded size limit"));
 }
+
+fn zip_bytes(build: impl FnOnce(&mut zip::ZipWriter<std::io::Cursor<Vec<u8>>>)) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    build(&mut writer);
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn extracts_zip_regular_files_preserving_executable_bits_and_rejects_unsafe_entries() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use zip::{CompressionMethod, write::SimpleFileOptions};
+
+    let exec_opts = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .unix_permissions(0o755);
+    let data_opts = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .unix_permissions(0o644);
+    let valid = zip_bytes(|w| {
+        w.add_directory("./", exec_opts).unwrap();
+        w.add_directory("dir/", exec_opts).unwrap();
+        w.start_file("dir/tool", exec_opts).unwrap();
+        w.write_all(b"#!/bin/sh\nexit 0\n").unwrap();
+        w.start_file("dir/README.txt", data_opts).unwrap();
+        w.write_all(b"notes").unwrap();
+    });
+    let dest = tempdir().unwrap();
+    unpack(&valid, Format::Zip, dest.path()).unwrap();
+    assert_eq!(
+        fs::read(dest.path().join("dir/tool")).unwrap(),
+        b"#!/bin/sh\nexit 0\n"
+    );
+    assert_eq!(
+        fs::metadata(dest.path().join("dir/tool"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+    assert_eq!(
+        fs::metadata(dest.path().join("dir/README.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o644
+    );
+
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "parent",
+            zip_bytes(|w| {
+                w.start_file("../escape", exec_opts).unwrap();
+                w.write_all(b"x").unwrap();
+            }),
+        ),
+        (
+            "absolute",
+            zip_bytes(|w| {
+                w.start_file("/absolute", exec_opts).unwrap();
+                w.write_all(b"x").unwrap();
+            }),
+        ),
+        (
+            "symlink",
+            zip_bytes(|w| {
+                w.add_symlink("link", "target", exec_opts).unwrap();
+            }),
+        ),
+        ("fifo", {
+            let mut bytes = zip_bytes(|w| {
+                w.start_file("fifo", exec_opts).unwrap();
+            });
+            let cd = bytes
+                .windows(4)
+                .position(|w| w == [0x50, 0x4b, 0x01, 0x02])
+                .unwrap();
+            bytes[cd + 38..cd + 42].copy_from_slice(&(0o010644u32 << 16).to_le_bytes());
+            bytes
+        }),
+        ("backslash", {
+            let mut bytes = zip_bytes(|w| {
+                w.start_file("dir/tool", exec_opts).unwrap();
+                w.write_all(b"a").unwrap();
+            });
+            for i in 0..=bytes.len() - 8 {
+                if &bytes[i..i + 8] == b"dir/tool" {
+                    bytes[i + 3] = b'\\';
+                }
+            }
+            bytes
+        }),
+        ("duplicate", {
+            let mut bytes = zip_bytes(|w| {
+                w.start_file("dup1.txt", data_opts).unwrap();
+                w.write_all(b"first").unwrap();
+                w.start_file("dup2.txt", data_opts).unwrap();
+                w.write_all(b"second").unwrap();
+            });
+            for i in 0..=bytes.len() - 8 {
+                if &bytes[i..i + 8] == b"dup2.txt" {
+                    bytes[i + 3] = b'1';
+                }
+            }
+            bytes
+        }),
+        ("non_utf8", {
+            let mut bytes = zip_bytes(|w| {
+                w.start_file("bad1.txt", data_opts).unwrap();
+                w.write_all(b"x").unwrap();
+            });
+            for i in 0..=bytes.len() - 8 {
+                if &bytes[i..i + 8] == b"bad1.txt" {
+                    bytes[i + 3] = 0xff;
+                }
+            }
+            bytes
+        }),
+        ("encrypted", {
+            let mut bytes = zip_bytes(|w| {
+                w.start_file("secret.txt", data_opts).unwrap();
+                w.write_all(b"x").unwrap();
+            });
+            let lf = bytes
+                .windows(4)
+                .position(|w| w == [0x50, 0x4b, 0x03, 0x04])
+                .unwrap();
+            bytes[lf + 6] |= 0x01;
+            let cd = bytes
+                .windows(4)
+                .position(|w| w == [0x50, 0x4b, 0x01, 0x02])
+                .unwrap();
+            bytes[cd + 8] |= 0x01;
+            bytes
+        }),
+    ];
+    for (label, bytes) in cases {
+        let tmp = tempdir().unwrap();
+        assert!(
+            unpack(&bytes, Format::Zip, tmp.path()).is_err(),
+            "case {label} should have been rejected"
+        );
+    }
+    assert!(unpack(&valid, Format::Zip, dest.path()).is_err());
+}
+
+#[test]
+fn zip_expansion_limit_bounds_decompressed_bytes() {
+    use zip::{CompressionMethod, write::SimpleFileOptions};
+    let opts = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .unix_permissions(0o755);
+    let bomb = zip_bytes(|w| {
+        w.start_file("big", opts).unwrap();
+        let chunk = vec![0u8; 1024 * 1024];
+        let count = (clim::artifact::EXPANDED_LIMIT / chunk.len() as u64) + 1;
+        for _ in 0..count {
+            std::io::Write::write_all(w, &chunk).unwrap();
+        }
+    });
+    let tmp = tempdir().unwrap();
+    let error = unpack(&bomb, Format::Zip, tmp.path()).unwrap_err();
+    assert!(format!("{error:#}").contains("expanded size limit"));
+}

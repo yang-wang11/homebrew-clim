@@ -528,3 +528,22 @@ fn authorized_build_failure_with_engine_text_does_not_trigger_candidate_retry() 
             .is_none()
     );
 }
+
+#[test]
+fn auto_runtime_failed_candidates_do_not_leave_orphaned_generations() {
+    let fixture = Fixture::new(Backend::Uv, "echo 'no usable wheels' >&2; exit 1");
+    let receipt = lifecycle::prepare(&fixture.layout, &fixture.plan(), &Metadata).unwrap();
+    lifecycle::activate(&fixture.layout, receipt.clone()).unwrap();
+    let names = || -> Vec<String> {
+        fs::read_dir(fixture.layout.path("tools/demo/generations"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    assert_eq!(names(), vec![receipt.generation.clone()]);
+
+    let reused =
+        lifecycle::prepare_for_update(&fixture.layout, &fixture.plan(), &Metadata).unwrap();
+    assert_eq!(reused.generation, receipt.generation);
+    assert_eq!(names(), vec![receipt.generation]);
+}

@@ -5,11 +5,8 @@ fn main() {
         Ok(value) => {
             if cli.json {
                 println!("{value}");
-            } else if matches!(
-                cli.command,
-                clim::cli::Command::Install(clim::cli::InstallTargets { list: true, .. })
-            ) {
-                print!("{}", clim::listing::table(&value));
+            } else if let Some(rendered) = clim::cli::render::format(&cli.command, &value) {
+                print!("{rendered}");
             } else {
                 println!(
                     "{}",

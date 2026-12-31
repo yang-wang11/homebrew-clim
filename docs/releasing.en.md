@@ -4,7 +4,7 @@
 
 Release flow: **source version → Git tag / GitHub Release → tap Formula → user upgrade**. Publishing a tag alone does not make Homebrew discover a new version.
 
-The public repository is **`yang-wang11/homebrew-clim`**, containing both source and `Formula/clim.rb`; its Homebrew tap name remains **`yang-wang11/clim`**. The first stable release is [0.2.0](https://github.com/yang-wang11/homebrew-clim/releases/tag/v0.2.0). The examples below use that release; future releases need their own version, tag and actual digest. There is no automated release workflow or prebuilt bottle publication.
+The public repository is **`yang-wang11/homebrew-clim`**, containing both source and `Formula/clim.rb`; its Homebrew tap name remains **`yang-wang11/clim`**. GitHub Actions runs macOS CI on push and pull request (`.github/workflows/ci.yml`), and provides a manual bottle workflow (`.github/workflows/release-bottles.yml`) to build macOS bottles, upload them to the GitHub Release, and merge the `bottle do` block into `Formula/clim.rb`. Each release must use its own immutable version tag and actual archive SHA-256.
 
 ### Explicit 0.2.0 replacement
 
