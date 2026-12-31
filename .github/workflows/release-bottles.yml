@@ -22,11 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Build bottles on Homebrew Tier 1 Apple Silicon runners; Intel macOS is Tier 3
+        # (no homebrew/core bottles for rust/llvm) and falls back to source builds.
         os:
           - macos-15
           - macos-26
-          - macos-15-intel
-          - macos-26-intel
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
